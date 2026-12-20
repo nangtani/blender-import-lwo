@@ -1,6 +1,5 @@
-[![Build Status](https://travis-ci.org/nangtani/blender-import-lwo.svg?branch=master)](https://travis-ci.org/nangtani/blender-import-lwo)
+[![Tests](https://github.com/nangtani/blender-import-lwo/actions/workflows/test_io_scene_lwo.yml/badge.svg)](https://github.com/nangtani/blender-import-lwo/actions/workflows/test_io_scene_lwo.yml)
 [![codecov](https://codecov.io/gh/nangtani/blender-import-lwo/branch/master/graph/badge.svg)](https://codecov.io/gh/nangtani/blender-import-lwo)
-[![Gitter](https://badges.gitter.im/nangtani/blender-import-lwo.svg)](https://gitter.im/nangtani/blender-import-lwo?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
 # Download ADDON here:
 What you see here is a project wrapped around an addon to enable testing, the addon itself is the subdirectory, `io_scene_lwo`.  If you just want the addon it is maintained in the release area:
 [releases](https://github.com/nangtani/blender-import-lwo/releases)
@@ -17,8 +16,8 @@ This design was forked from the blender-addons repo before it was removed from t
 * Support for cycles
 * GUI navigation for missing images directory
 * NGON support for keyhole NGONs
-* PrincipleBSDF support
-* LWO parsing is wholly in it's own module, no blender elements, it can be used in other non blender projects.
+* Principled BSDF support
+* LWO parsing is wholly in its own module, no blender elements, it can be used in other non blender projects.
 * Regressable tests with checked in LWO examples
 
 ## blender-addon-tester 
