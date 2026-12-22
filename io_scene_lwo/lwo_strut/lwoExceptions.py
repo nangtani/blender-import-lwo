@@ -1,4 +1,3 @@
-
 class lwoNoImageFoundException(Exception):
     pass
 

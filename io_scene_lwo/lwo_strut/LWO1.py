@@ -5,6 +5,7 @@ from .lwoFields import SURF1_FIELDS, TEXTURE1_FIELDS, set_field
 
 class _surf_texture_5(_lwo_base):
     __slots__ = ("id", "image", "X", "Y", "Z")
+    flags: int
     DETAILS = ("channel", "name", "path", *_names(TEXTURE1_FIELDS), "raw")
 
     def __init__(self):
@@ -57,7 +58,7 @@ class LWO1(LWOBase):
 
         self.info("Reading Object Layer")
         layr_name = self.read_lwostring()
-        
+
         if len(layr_name) > 1 and layr_name != "noname":
             new_layr.name = layr_name
         else:
@@ -77,7 +78,7 @@ class LWO1(LWOBase):
         while self.offset < len(self.bytes):
             (pnts_count,) = self.unpack(">H")
             all_face_pnts = []
-            for j in range(pnts_count):
+            for _ in range(pnts_count):
                 (face_pnt,) = self.unpack(">H")
                 all_face_pnts.append(face_pnt)
             all_face_pnts.reverse()

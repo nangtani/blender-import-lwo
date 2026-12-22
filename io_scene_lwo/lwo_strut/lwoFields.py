@@ -14,6 +14,7 @@ Each entry is: block name -> (attribute, layout). The codes of a layout are:
 A layout with one value gives that value, otherwise it is a tuple. Older files
 can leave out the last values, these are None.
 """
+
 import struct
 
 from .lwoChunk import read_string
@@ -122,7 +123,7 @@ def read_vx(data, offset):
 
 def decode(data, layout):
     """Return the values, and the envelope indexes, of the data of a block."""
-    values = []
+    values: list = []
     envelopes = []
     offset = 0
     for code in layout:

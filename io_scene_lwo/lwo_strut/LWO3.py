@@ -42,7 +42,7 @@ class LWO3(LWO2):
     # each one sets, and the channel that its textures belong to. Attributes
     # that LWO2 doesn't have use their own name as the channel. Everything
     # else that was read stays in the values of the node.
-    MATERIALS = {
+    MATERIALS: dict[str, dict[str, tuple[str | None, str | None]]] = {
         "Standard": {
             "Color": ("colr", "COLR"),
             "Luminosity": ("lumi", "LUMI"),
@@ -84,14 +84,17 @@ class LWO3(LWO2):
         },
     }
     # The names above could have a different meaning in any other material.
-    OTHER = {"Color": ("colr", "COLR"), "Normal": (None, "NORM")}
+    OTHER: dict[str, tuple[str | None, str | None]] = {
+        "Color": ("colr", "COLR"),
+        "Normal": (None, "NORM"),
+    }
     COLORS = ("colr", "lumi_colr")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWO3"]
 
-    def read_clip(self, form):
+    def read_clip(self, form):  # type: ignore[override]
         """Read an image, the path is what most code needs"""
         (c_id,) = form.value.unpack(">I")
         clip = self.read_clip_blocks(c_id, form)
@@ -99,7 +102,7 @@ class LWO3(LWO2):
         if clip.path is not None:
             self.clips[c_id] = clip.path
 
-    def read_texture(self, form, name):
+    def read_texture(self, form, name):  # type: ignore[override]
         """Read one texture layer, the BLOK of a surface attribute."""
         texture = _surf_texture()
         for b in form:
@@ -140,9 +143,7 @@ class LWO3(LWO2):
                     node.values[name] = struct.unpack_from(fmt, b.data, offset)
             elif b"TXTR" == b.name:
                 node.textures[name] = [
-                    self.read_texture(blok, name)
-                    for blok in b
-                    if b"BLOK" == blok.name
+                    self.read_texture(blok, name) for blok in b if b"BLOK" == blok.name
                 ]
 
     def read_attributes(self, form, node):
@@ -206,7 +207,7 @@ class LWO3(LWO2):
             if channel:
                 self.add_image(surf, c, channel)
 
-    def read_surf(self, form):
+    def read_surf(self, form):  # type: ignore[override]
         """Read the object's surface data."""
         if len(self.surfs) == 0:
             self.info("Reading Object Surfaces")

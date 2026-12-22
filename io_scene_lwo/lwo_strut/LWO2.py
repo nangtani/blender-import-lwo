@@ -1,4 +1,5 @@
 import struct
+from typing import Any
 
 from .lwoBase import (
     LWOBase,
@@ -236,7 +237,7 @@ class LWO2(LWOBase):
             new_layr.name = f"Layer {new_layr.index + 1}"
 
         if len(self.bytes) == self.offset + 2:
-            (new_layr.parent_index, ) = self.unpack(">h")
+            (new_layr.parent_index,) = self.unpack(">h")
 
         self.layers.append(new_layr)
 
@@ -309,7 +310,7 @@ class LWO2(LWOBase):
     def read_normmap(self):
         """Read vertex normal maps."""
         self.offset += 2
-        name = self.read_lwostring()
+        self.read_lwostring()  # The name
         vnorms = {}
 
         while self.offset < len(self.bytes):
@@ -323,8 +324,8 @@ class LWO2(LWOBase):
         """Read the Discontinuous (per-polygon) RGB values."""
         (dia,) = self.unpack(">H")
         name = self.read_lwostring()
-        colors = {}
-        alphas = {}
+        colors: dict = {}
+        alphas: dict = {}
         abs_pid = len(self.layers[-1].pols) - self.last_pols_count
 
         if dia == 3:
@@ -384,7 +385,7 @@ class LWO2(LWOBase):
         """Read the Discontinuous (per-polygon) uv values."""
         self.offset += 2
         name = self.read_lwostring()
-        uv_coords = {}
+        uv_coords: dict = {}
         abs_pid = len(self.layers[-1].pols) - self.last_pols_count
 
         while self.offset < len(self.bytes):
@@ -428,7 +429,7 @@ class LWO2(LWOBase):
             try:
                 # Find the point's location in the polygon's point list
                 first_idx = face_pnts.index(pnt_id)
-            except:
+            except ValueError:
                 continue
 
             # Then get the next point in the list, or wrap around to the first
@@ -442,14 +443,14 @@ class LWO2(LWOBase):
     def read_normal_vmad(self):
         """Read the VMAD Split Vertex Normals"""
         self.offset += 2
-        name = self.read_lwostring()
-        lnorms = {}
+        self.read_lwostring()  # The name
+        lnorms: dict = {}
 
         while self.offset < len(self.bytes):
             pnt_id = self.read_vx()
             pol_id = self.read_vx()
             norm = self.unpack(">fff")
-            if not (pol_id in lnorms.keys()):
+            if pol_id not in lnorms.keys():
                 lnorms[pol_id] = []
             lnorms[pol_id].append([pnt_id, norm[0], norm[2], norm[1]])
 
@@ -532,7 +533,7 @@ class LWO2(LWOBase):
         """Read the layer's skelegons."""
         self.info(f"    Reading Layer ({self.layers[-1].name}) Bones")
 
-        for flags, pnts in self.split_pols():
+        for _, pnts in self.split_pols():
             self.layers[-1].bones.append(pnts)
 
     def read_bone_tags(self, type):
@@ -730,7 +731,9 @@ class LWO2(LWOBase):
             count = length // 6
             *values, flag = struct.unpack_from(f">{count}fH", data)
             if flag:
-                return tuple(values), struct.unpack_from(f">{count}H", data, 4 * count + 2)
+                return tuple(values), struct.unpack_from(
+                    f">{count}H", data, 4 * count + 2
+                )
         if 0 != length % 4:
             self.warning(f"Unknown layout of a node setting: {b.name}")
             return None
@@ -748,7 +751,7 @@ class LWO2(LWOBase):
 
     def read_gradient(self, form):
         """Return the keys of a gradient node, each starts with a CINP."""
-        keys = []
+        keys: list = []
         for b in form:
             if b"CINP" == b.name:
                 keys.append({})
@@ -799,7 +802,7 @@ class LWO2(LWOBase):
                 values, envelope = parameter
                 # The placement of a texture ends with an envelope index, all
                 # of them are in the envelopes of the texture.
-                index = 0
+                index: Any = 0
                 if envelope is not None:
                     first = envelope[0] if isinstance(envelope, tuple) else envelope
                     index = getattr(first, "index", first)
@@ -870,8 +873,10 @@ class LWO2(LWOBase):
                 t.loc = b.unpack(">II")
             elif b"NZOM" == b.name:  # Zoom
                 (t.zoom,) = b.unpack(">f")
-            elif b"NSTA" == b.name:  # Disabled
-                t.disabled = bool(b.unpack(">H")[0])
+            elif b"NSTA" == b.name:  # State
+                # The LWO3 format page has 1 as disabled. The node editor page
+                # of the SDK has 1 as enabled, and that is what files have.
+                t.disabled = 0 == b.unpack(">H")[0]
         return t
 
     def read_node_servers(self, form):

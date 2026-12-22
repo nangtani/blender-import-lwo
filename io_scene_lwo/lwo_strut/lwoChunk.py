@@ -1,4 +1,5 @@
 """Readers for the IFF style chunks that LWO files are built from."""
+
 import struct
 
 # LWO3 blocks that hold only data, such as a name, have a blank ID.

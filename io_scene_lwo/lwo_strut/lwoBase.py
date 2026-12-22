@@ -16,10 +16,9 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-import struct
 import logging
-from pprint import pprint
-from collections import OrderedDict
+import struct
+from typing import Any
 
 from .lwoChunk import read_file_chunks, read_string
 from .lwoFields import (
@@ -33,19 +32,15 @@ from .lwoLogger import LWOLogger
 
 def _names(*tables):
     """The names of the attributes in tables of fields."""
-    names = []
-    for table in tables:
-        for name, _ in table.values():
-            if name not in names:
-                names.append(name)
-    return tuple(names)
+    return tuple(dict.fromkeys(name for t in tables for name, _ in t.values()))
 
 
 class _lwo_base:
     # Attributes that aren't in the dict property, so that it stays the same
     # for the code that uses it. The details property has all of them. They
     # are None when the file doesn't have the value.
-    DETAILS = ()
+    DETAILS: tuple[str, ...] = ()
+    __slots__: tuple[str, ...]
 
     def __eq__(self, x):
         if not isinstance(x, self.__class__):
@@ -65,10 +60,7 @@ class _lwo_base:
 
     @property
     def dict(self):
-        d = OrderedDict()
-        for k in self.__slots__:
-            d[k] = getattr(self, k)
-        return d
+        return {k: getattr(self, k) for k in self.__slots__}
 
     @property
     def details(self):
@@ -142,7 +134,7 @@ class _obj_layer(_lwo_base):
         self.edge_weights = {}
         self.surf_tags = {}
         self.has_subds = False
-        self.bbox = [(0, 0, 0),(0, 0, 0)]
+        self.bbox = [(0, 0, 0), (0, 0, 0)]
 
         self.flags = 0  # The lowest bit is set for a hidden layer
         # The alpha of RGBA maps, laid out in the same way as colmaps
@@ -252,6 +244,8 @@ class _obj_surf(_lwo_base):
         "raw",
     )
 
+    nodes: Any
+
     def __init__(self):
         self.name = "Default"
         self.source_name = ""
@@ -279,7 +273,7 @@ class _obj_surf(_lwo_base):
         self.raw = []  # Every block, as it is in the file
 
     def lwoprint(self):  # debug: no cover
-        print(f"SURFACE")
+        print("SURFACE")
         print(f"Surface Name:       {self.name}")
         print(
             f"Color:              {int(self.colr[0]*256)} {int(self.colr[1]*256)} {int(self.colr[2]*256)}"
@@ -317,10 +311,10 @@ class _surf_position(_lwo_base):
     DETAILS = ("raw",)
 
     def __init__(self):
-        self.cntr = (0.0, 0.0, 0.0, 0)
-        self.size = (0.0, 0.0, 0.0, 0)
-        self.rota = (0.0, 0.0, 0.0, 0)
-        self.fall = (0, 0.0, 0.0, 0.0, 0)
+        self.cntr: tuple = (0.0, 0.0, 0.0, 0)
+        self.size: tuple = (0.0, 0.0, 0.0, 0)
+        self.rota: tuple = (0.0, 0.0, 0.0, 0)
+        self.fall: tuple = (0, 0.0, 0.0, 0.0, 0)
         self.oref = ""
         self.csys = 0
         self.raw = []
@@ -359,7 +353,7 @@ class _surf_texture(_lwo_base):
 
     def __init__(self):
         self.clear_details()
-        self.clipid = 1
+        self.clipid: int | None = 1
         self.rev = 9
         self.opac = 1.0
         self.opactype = 0
@@ -390,7 +384,7 @@ class _surf_texture(_lwo_base):
         self.raw = []  # Every block, as it is in the file
 
     def lwoprint(self, indent=0):  # debug: no cover
-        print(f"TEXTURE")
+        print("TEXTURE")
         print(f"ClipID:         {self.clipid}")
         print(f"Opacity:        {self.opac*100:.1f}%")
         print(f"Opacity Type:   {self.opactype}")
@@ -404,17 +398,19 @@ class _surf_texture(_lwo_base):
         print(f"Image:          {self.image}")
         print()
 
+
 class _obj_nodeTag(_lwo_base):
 
     __slots__ = (
         "name",
-        "realname", 
+        "realname",
         "coords",
         "mode",
         "preview",
         "comment",
         "placement",
     )
+
     def __init__(self):
         self.name = "Default"
         self.realname = "Default"
@@ -423,42 +419,47 @@ class _obj_nodeTag(_lwo_base):
         self.preview = "Default"
         self.comment = "Default"
         self.placement = 0
-    
+
     def __str__(self):
         return f"\n{self.name}\n{self.realname}\n{self.coords}\n{self.mode}\n{self.preview}\n{self.comment}\n{self.placement}"
-    
+
+
 class _obj_nodeRoot(_lwo_base):
 
     __slots__ = (
         "loc",
-        "zoom", 
+        "zoom",
         "disabled",
     )
+
     def __init__(self):
         self.loc = (0, 0)
         self.zoom = 0.0
         self.disabled = False
-    
+
     def __str__(self):
         return f"\n{self.loc}\n{self.zoom}\n{self.disabled}"
-    
+
+
 class _obj_nodeName(_lwo_base):
 
     __slots__ = (
         "name",
-        "inputname", 
+        "inputname",
         "inputnodename",
         "inputoutputname",
     )
+
     def __init__(self):
         self.name = "Default"
         self.inputname = "Default"
         self.inputnodename = "Default"
         self.inputoutputname = "Default"
-    
+
     def __str__(self):
         return f"\n{self.name}\n{self.inputname}\n{self.inputnodename}\n{self.inputoutputname}"
-    
+
+
 class _obj_nodeserver(_lwo_base):
     """One node, with the attributes that were read from it by name."""
 
@@ -484,13 +485,14 @@ class _obj_nodeserver(_lwo_base):
         self.gradient = None  # Keys of a Gradient node, a dict for each
         self.envelopes = {}
         self.raw = []  # Every block of the node, as it is in the file
-    
+
+
 class _obj_node(_lwo_base):
     """The node network of a surface."""
 
     __slots__ = (
         "version",
-        "root", 
+        "root",
         "servers",
         "connections",
     )
@@ -522,7 +524,9 @@ class _obj_node(_lwo_base):
                 return self.find(c.inputnodename)
         return None
 
+
 class LWOBase:
+    ch: Any  # The options of the lwoObject, it sets them before reading
 
     def __init__(self, filename=None, loglevel=logging.INFO):
         self.filename = filename
@@ -548,8 +552,8 @@ class LWOBase:
         self.offset = 0
 
     def debug(self, msg):
-         self.l.debug(msg)
-        
+        self.l.debug(msg)
+
     def info(self, msg):
         self.l.info(msg)
 
@@ -561,13 +565,13 @@ class LWOBase:
             raise Exception(f"{self.filename} {msg}")
         else:
             self.l.error(msg)
- 
+
     def unpack(self, x):
         read_length = struct.calcsize(x)
         y = struct.unpack(x, self.bytes[self.offset : self.offset + read_length])
         self.offset += read_length
         return y
-    
+
     def read_lwostring(self):
         """Parse a zero-padded string."""
         name, self.offset = read_string(self.bytes, self.offset)
@@ -583,7 +587,7 @@ class LWOBase:
         """Read the layer's points."""
         self.info(f"    Reading Layer ({self.layers[-1].name }) Points")
         while self.offset < len(self.bytes):
-            #pnts = struct.unpack(">fff", self.bytes[offset : offset + 12])
+            # pnts = struct.unpack(">fff", self.bytes[offset : offset + 12])
             pnts = self.unpack(">fff")
             # Re-order the points so that the mesh has the right pitch,
             # the pivot already has the correct order.
@@ -595,26 +599,29 @@ class LWOBase:
             self.pnt_count += 1
             self.layers[-1].pnts.append(pnts)
 
+    def mapping_tags(self):
+        """Read the chunk that is in chunkname and bytes."""
+        raise NotImplementedError
+
     def read_lwo(self):
-        self.f = open(self.filename, "rb")
-        try:
-            header, chunk_size, chunk_name = struct.unpack(">4s1L4s", self.f.read(12))
-        except:
-            self.error(f"Error parsing file header! Filename {self.filename}")
-            self.f.close()
-            return
+        with open(self.filename, "rb") as f:
+            try:
+                _, _, chunk_name = struct.unpack(">4sL4s", f.read(12))
+            except struct.error:
+                self.error(f"Error parsing file header! Filename {self.filename}")
+                return
 
-        if not chunk_name in self.file_types:
-            raise Exception(
-                f"Incorrect file type: {chunk_name} not in {self.file_types}"
-            )
-        self.file_type = chunk_name
+            if chunk_name not in self.file_types:
+                raise Exception(
+                    f"Incorrect file type: {chunk_name} not in {self.file_types}"
+                )
+            self.file_type = chunk_name
 
-        self.info(f"Importing LWO: {self.filename}")
-        self.info(f"{self.file_type.decode('ascii')} Format")
+            self.info(f"Importing LWO: {self.filename}")
+            self.info(f"{self.file_type.decode('ascii')} Format")
 
-        for self.chunkname, self.bytes in read_file_chunks(self.f, self.error):
-            self.offset = 0
-            self.mapping_tags()
-        self.f.close()
-        del self.f
+            for name, data in read_file_chunks(f, self.error):
+                self.chunkname = name
+                self.bytes = data
+                self.offset = 0
+                self.mapping_tags()
