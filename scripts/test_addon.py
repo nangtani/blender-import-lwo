@@ -10,45 +10,32 @@ except Exception as e:
     sys.exit(1)
 
 
-def restore_requirements():
-    """Put back the requirements files that blender-addon-tester installs without.
-
-    Its setup.cfg does not list them as package data, so pip drops them. Without
-    them pytest is never installed inside Blender and no test can run.
-    """
-    package_dir = os.path.dirname(os.path.abspath(BAT.__file__))
-    for name, text in (
-        ("blender_requirements.txt", "pytest\ncoverage\npytest-cov\n"),
-        ("requirements.txt", ""),
+def patch_addon_tester():
+    """Work around two faults in blender-addon-tester 0.12.0."""
+    # Its wheel lacks the requirements files that it installs into Blender's
+    # Python, so pytest is never installed there.
+    for name, packages in (
+        ("blender_requirements.txt", ["pytest", "coverage", "pytest-cov"]),
+        ("requirements.txt", []),
     ):
-        path = os.path.join(package_dir, name)
+        path = os.path.join(get_blender.CURRENT_MODULE_DIRECTORY, name)
         if not os.path.exists(path):
-            print(f"Restoring missing {path}")
             with open(path, "w") as f:
-                f.write(text)
+                f.write("\n".join(packages) + "\n")
 
+    # It ignores the CPU type, and picks the Windows ARM build where there is one.
+    get_suffix = get_blender.getSuffix
 
-def avoid_windows_arm64():
-    """Download the x64 Blender on x64 Windows.
+    def get_suffix_for_cpu(*args, **kwargs):
+        url, nightly = get_suffix(*args, **kwargs)
+        if platform.machine().lower() in ("amd64", "x86_64"):
+            url = url.replace("-windows-arm64", "-windows-x64")
+        return url, nightly
 
-    blender-addon-tester takes the first archive named "windows", which is the
-    arm64 one for releases that ship both.
-    """
-    if platform.machine().lower() not in ("amd64", "x86_64"):
-        return
-    original = get_blender.getSuffix
-
-    def get_suffix(*args, **kwargs):
-        link, nightly = original(*args, **kwargs)
-        return link.replace("windows-arm64", "windows-x64"), nightly
-
-    get_blender.getSuffix = get_suffix
+    get_blender.getSuffix = get_suffix_for_cpu
 
 
 def main():
-    restore_requirements()
-    avoid_windows_arm64()
-
     if len(sys.argv) > 1:
         addon = sys.argv[1]
     else:
@@ -84,6 +71,7 @@ def main():
     #         "coverage": True,
     #         "pytest_args": "--ignore=tests/lwo_nasa",
     #     }
+    patch_addon_tester()
     try:
         exit_val = BAT.test_blender_addon(
             addon_path=addon, blender_revision=blender_rev, config=config
