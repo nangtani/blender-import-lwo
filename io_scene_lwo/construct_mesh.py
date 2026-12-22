@@ -26,7 +26,7 @@ from .lwo_strut.lwoBase import _obj_surf
 
 def create_mappack(data, map_name, map_type):
     """Match the map data to faces."""
-    pack = {}
+    pack: dict[int, list] = {}
 
     def color_pointmap(map):
         for fi in range(len(data.pols)):
@@ -42,7 +42,7 @@ def create_mappack(data, map_name, map_type):
         for fi in range(len(data.pols)):
             if fi not in pack:
                 pack[fi] = []
-                for p in data.pols[fi]:
+                for _ in data.pols[fi]:
                     pack[fi].append((1.0, 1.0, 1.0))
             if fi in map:
                 for po in range(len(data.pols[fi])):
@@ -202,9 +202,8 @@ def build_objects(lwo, ch):
     for layer_data in lwo.layers:
         collapse_repeated_points(layer_data.pols)
 
-        face_edges = []
         me = bpy.data.meshes.new(layer_data.name)
-        me.from_pydata(layer_data.pnts, face_edges, layer_data.pols)
+        me.from_pydata(layer_data.pnts, [], layer_data.pols)
         # me.validate()
 
         # https://developer.blender.org/T75884
@@ -285,8 +284,7 @@ def build_objects(lwo, ch):
 
         # Create the UV Maps.
         if len(layer_data.uvmaps_vmad) > 0 or len(layer_data.uvmaps_vmap) > 0:
-            allmaps = set(list(layer_data.uvmaps_vmad.keys()))
-            allmaps = sorted(allmaps.union(set(list(layer_data.uvmaps_vmap.keys()))))
+            allmaps = sorted({*layer_data.uvmaps_vmad, *layer_data.uvmaps_vmap})
             print(f"Adding {len(allmaps)} UV Textures")
             if len(allmaps) > 8:
                 print(f"This mesh contains more than 8 UVMaps: {len(allmaps)}")
@@ -299,7 +297,7 @@ def build_objects(lwo, ch):
                     break
                 uvm.name = uvmap_key
 
-            vertloops = {}
+            vertloops: dict[int, list[int]] = {}
             for v in me.vertices:
                 vertloops[v.index] = []
             for k in me.loops:

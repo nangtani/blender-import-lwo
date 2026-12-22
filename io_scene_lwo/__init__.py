@@ -184,7 +184,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
 
     file_handler = {
         "extensions": [".lwo", ".lwo2"],
-        "blender": (4, 2, 0),
+        "appcategories": ["blender"],  # For drag/drop into Blender window
     }
 
     bpy.types.Scene.ch = None

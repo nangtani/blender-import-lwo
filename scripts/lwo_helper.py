@@ -78,6 +78,7 @@ class ImportFile:
         for infile in self.infiles:
             x = []
             if not os.path.exists(infile):
+                self.zfile: str | None = None
                 elem = infile.split("/")
                 for i in range(len(elem)):
                     self.zpath = "/".join(elem[0:i])
@@ -88,7 +89,7 @@ class ImportFile:
                         break
                     self.zfile = None
 
-                if not None == self.zfile:
+                if self.zfile is not None:
                     zf = zipfile.ZipFile(self.zfile, "r")
                     zf.extractall(self.zpath)
                     self.zfiles = zf.namelist()
@@ -185,8 +186,8 @@ class ImportFile:
             ch.cancel_search = self.cancel_search
             ch.recursive = self.recursive
             bpy.ops.import_scene.lwo(
-                filepath=infile,
                 *self.lw_args,
+                filepath=infile,
                 **self.lw_kwargs,
             )
 

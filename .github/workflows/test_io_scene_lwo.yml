@@ -7,6 +7,32 @@ on:
     - cron: '0 0 * * *'
 
 jobs:
+  lint:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.13"
+    - name: Install dependencies
+      run: pip install -r requirements-lint.txt
+    # Each one runs even if the one before it fails.
+    - name: black
+      if: ${{ !cancelled() }}
+      run: make black
+    - name: pyflakes
+      if: ${{ !cancelled() }}
+      run: make pyflakes
+    - name: ruff
+      if: ${{ !cancelled() }}
+      run: make ruff
+    - name: mypy
+      if: ${{ !cancelled() }}
+      run: make mypy
+
   build:
 
     runs-on: ${{ matrix.os }}
@@ -44,9 +70,6 @@ jobs:
 #         # This testing script will make use of BLENDER_VERSION and BLENDER_CACHE
 #         pip install -r blender_requirements.txt
 #         pip list
-#     - name: flake8
-#       run: |
-#         flake8 io_scene_lwo scripts --count --show-source --statistics
     - name: Test Blender-${{ matrix.blender-version }} - ${{ matrix.os}}
       run: |
         pip install -r blender_requirements.txt

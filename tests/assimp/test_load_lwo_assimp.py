@@ -1,4 +1,3 @@
-import bpy
 from lwo_helper import load_lwo
 
 

@@ -33,6 +33,15 @@ To run tests locally:
     `pip install "blender-addon-tester>=0.12.2"`
     `python scripts\test_addon.py io_scene_lwo 4.5`
 
+## Code checks
+
+The code is formatted with `black`, and checked with `pyflakes`, `ruff` and `mypy`. GitHub runs all four on every push. To run them locally:
+
+    `pip install -r requirements-lint.txt`
+    `make lint`
+
+`make format` sorts the imports and formats the code. The settings are in `pyproject.toml`.
+
 ## Not supported (yet)
 
 * Lightwave Scene files, LWS

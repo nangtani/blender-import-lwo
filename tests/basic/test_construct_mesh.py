@@ -66,7 +66,9 @@ def corner_normals(mesh):
 
 def edge_creases(mesh):
     values = [c.value for c in mesh.edge_creases.data]
-    return {tuple(sorted(e.vertices)): v for e, v in zip(mesh.edges, values)}
+    return {
+        tuple(sorted(e.vertices)): v for e, v in zip(mesh.edges, values, strict=True)
+    }
 
 
 def test_vertex_normals_are_applied():

@@ -39,27 +39,21 @@ def test_load_lwo_ngon0():
 
 def test_load_lwo_raise0():
     infile = "tests/basic/src/LWO2/box/cc0.png"
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="lwoUnsupportedFileException"):
         load_lwo(infile)
 
 
 def test_load_lwo_raise1():
-    infile = "tests/basic/src/LWO2/box/cc0.pdf"
-    with pytest.raises(Exception):
+    infile = "tests/basic/src/LWO2/box/cc0.pdf"  # There is no such file
+    with pytest.raises(Exception, match="Infile or zip file not found"):
         load_lwo(infile)
 
 
 def test_load_lwo_basic_name():
     infile = "tests/basic/src/LWO2/naming/box0.lwo"
-    load_lwo(
-        infile,
-        search_paths=["../images"],
-    )
+    load_lwo(infile, search_paths=["../images"])
 
 
 def test_load_lwo_advance_name():
     infile = "tests/basic/src/LWO2/naming/box1.lwo"
-    load_lwo(
-        infile,
-        search_paths=["../images"],
-    )
+    load_lwo(infile, search_paths=["../images"])
