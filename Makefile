@@ -12,6 +12,10 @@ all:
 	python scripts/test_addon.py $(BLENDER_ADDON) 4.3
 	python scripts/test_addon.py $(BLENDER_ADDON) 4.4
 	python scripts/test_addon.py $(BLENDER_ADDON) 4.5
+	python scripts/test_addon.py $(BLENDER_ADDON) 5.0
+	python scripts/test_addon.py $(BLENDER_ADDON) 5.1
+	python scripts/test_addon.py $(BLENDER_ADDON) 5.2
+	python scripts/test_addon.py $(BLENDER_ADDON) 5.3
 
 # get:
 # # 	python3 scripts.old/get_blender.py 3.6.21

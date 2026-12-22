@@ -10,11 +10,12 @@ jobs:
   build:
 
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       max-parallel: 4
       fail-fast: false
       matrix:
-        blender-version: ["4.5", "4.4", "4.3", "3.6", "3.3"]
+        blender-version: ["5.3", "5.2", "5.1", "5.0", "4.5", "4.4", "4.3", "3.6", "3.3"]
         #os: [ubuntu-latest, windows-latest, macos-latest]
         os: [ubuntu-latest, windows-latest]
     env:

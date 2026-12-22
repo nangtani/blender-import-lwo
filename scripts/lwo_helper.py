@@ -128,6 +128,30 @@ class ImportFile:
                 zfile = os.path.join(self.zipdir, z)
                 os.unlink(zfile)
 
+    def seed_reference(self):
+        """Use the newest older Blender's reference if this version has none.
+
+        Otherwise copt_dst2ref would turn this run's own output into the
+        reference, and the comparison could never fail.
+        """
+        if os.path.exists(self.zippath) or os.path.exists(self.reffile):
+            return
+
+        version = f"{bpy.app.version[0]}.{bpy.app.version[1]}"
+        head, tail = self.zippath.replace(os.sep, "/").split(f"/ref_blend/{version}/")
+        older = []
+        for v in os.listdir(f"{head}/ref_blend"):
+            if re.fullmatch(r"\d+\.\d+", v):
+                key = tuple(int(x) for x in v.split("."))
+                if key < bpy.app.version[:2]:
+                    older.append((key, v))
+        for _, v in sorted(older, reverse=True):
+            candidate = f"{head}/ref_blend/{v}/{tail}"
+            if os.path.isfile(candidate):
+                print(f"No {version} reference, using the {v} one: {candidate}")
+                shutil.copyfile(candidate, self.zippath)
+                return
+
     def copt_dst2ref(self, force=False, zip=True):
         # self.zippath = os.path.join(self.zipdir, self.zipblend)
         if os.path.exists(self.zippath) and not force:
@@ -182,6 +206,7 @@ def load_lwo(infiles, post_pend="", *args, **kwargs):
         importfile.import_objects()
         if importfile.check_blend:
             importfile.save_blend()
+            importfile.seed_reference()
             importfile.copt_dst2ref()
             importfile.diff_result()
         importfile.clean_up()
