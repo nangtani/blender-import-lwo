@@ -55,12 +55,18 @@ format:
 	ruff check --select I --fix .
 	black .
 
+# Build the zip for the GitHub release and https://extensions.blender.org, with
+# Blender's own tool. It needs Blender 4.2 or later.
+BLENDER ?= blender
+.PHONY: package
+package:
+	$(BLENDER) --command extension build --source-dir $(BLENDER_ADDON) --output-filepath $(BLENDER_ADDON).zip
+	$(BLENDER) --command extension validate $(BLENDER_ADDON).zip
+
 GIT_TAG?=1.4.7
 GIT_TAGX:=$(shell echo "$(GIT_TAG)" | sed 's/\./, /g')
-VERSION_FILE?=`find . -name version.py`
 release:
 	echo "Release v${GIT_TAG}"
-# 	@grep -Po '\d\.\d\.\d' cocotbext/jtag/version.py
 	git tag v${GIT_TAG} || { echo "make release GIT_TAG=${GIT_TAG}"; git tag ; exit 1; }
 	sed -i '/^version/c\
 version = "${GIT_TAG}"' io_scene_lwo/blender_manifest.toml

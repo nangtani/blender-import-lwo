@@ -2,7 +2,7 @@ schema_version = "1.0.0"
 
 # Example of manifest file for a Blender extension
 # Change the values according to your extension
-id = "blender_import_lwo"
+id = "import_lwo"
 version = "1.4.8"
 
 name = "Import LightWave Objects"
@@ -10,13 +10,12 @@ tagline = "Imports a LWO file including any UV, Morph and Color maps"
 maintainer = "Dave Keeshan <dave.keeshan@daxzio.com>"
 # Supported types: "add-on", "theme"
 type = "add-on"
-category = "Import-Export"
-# # Optional: link to documentation, support, source files, etc
-# website = "https://extensions.blender.org/add-ons/my-example-package/"
+# Optional: link to documentation, support, source files, etc
+website = "https://github.com/nangtani/blender-import-lwo"
 
-# # Optional: tag list defined by Blender and server, see:
-# # https://docs.blender.org/manual/en/dev/advanced/extensions/tags.html
-# tags = ["Animation", "Sequencer"]
+# Optional: tag list defined by Blender and server, see:
+# https://docs.blender.org/manual/en/dev/advanced/extensions/tags.html
+tags = ["Import-Export"]
 
 blender_version_min = "4.2.0"
 # # Optional: Blender version that the extension does not support, earlier versions are supported.
@@ -28,11 +27,12 @@ blender_version_min = "4.2.0"
 license = [
   "SPDX:GPL-3.0-or-later",
 ]
-# # Optional: required by some licenses.
-# copyright = [
-#   "2002-2024 Developer Name",
-#   "1998 Company Name",
-# ]
+# Optional: required by some licenses.
+copyright = [
+  "2019-2026 Dave Keeshan",
+  "2014 Gert De Roost",
+  "2010 Ken Nign",
+]
 
 # # Optional: list of supported platforms. If omitted, the extension will be available in all operating systems.
 # platforms = ["windows-x64", "macos-arm64", "linux-x64"]
@@ -60,7 +60,7 @@ license = [
 # # For longer explanations use the documentation or detail page.
 #
 [permissions]
-files = "Import/export LWO from/to disk"
+files = "Read LWO files and the images they use from disk"
 
 # # Optional: advanced build settings.
 # # https://docs.blender.org/manual/en/dev/advanced/extensions/command_line_arguments.html#command-line-args-extension-build

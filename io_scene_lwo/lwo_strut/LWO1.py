@@ -104,6 +104,20 @@ class LWO1(LWOBase):
 
         return len(layer.pols) - old_pols_count
 
+    def read_crvs(self):
+        """Read the curves, they are kept in the same way as those of LWO2."""
+        layer = self.layers[-1]
+        curves = layer.other_pols.setdefault("CURV", [])
+        while self.offset < len(self.bytes):
+            (count,) = self.unpack(">H")
+            points = list(self.unpack(f">{count}H"))
+            surface, flags = self.unpack(">hH")
+            if surface != 0:
+                tags = layer.other_tags.setdefault(("CURV", "SURF"), {})
+                tags[len(curves)] = abs(surface) - 1
+            # If the first and the last point are only for the continuity.
+            curves.append(((flags & 3) << 10, points))
+
     def read_surf(self):
         """Read the object's surface data."""
         if len(self.surfs) == 0:
@@ -178,6 +192,8 @@ class LWO1(LWOBase):
         elif b"PCHS" == self.chunkname:
             self.last_pols_count = self.read_pols()
             self.layers[-1].has_subds = True
+        elif b"CRVS" == self.chunkname:
+            self.read_crvs()
         elif b"SURF" == self.chunkname:
             self.read_surf()
         else:

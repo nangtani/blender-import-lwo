@@ -4,7 +4,7 @@ import struct
 from .LWO2 import LWO2, block_data
 from .lwoBase import _obj_surf, _surf_texture
 from .lwoChunk import ANON, LWO3Block, read_string
-from .lwoFields import SURF_FIELDS, decode, set_envelopes, set_field
+from .lwoFields import SURF_FIELDS, decode, fill_missing, set_envelopes, set_field
 
 
 class _obj_surf3(_obj_surf):
@@ -224,9 +224,10 @@ class LWO3(LWO2):
             elif b.name in self.SURF_VALUES and b"SMAN" != b.name:
                 # These are next to the nodes in some files. A material node
                 # that is connected is used instead.
-                _, layout = self.SURF_VALUES[b.name]
+                attribute, layout = self.SURF_VALUES[b.name]
                 base = b.name.decode("ascii")
-                surf.base_values[base], envelopes = decode(block_data(b), layout)
+                value, envelopes = decode(block_data(b), layout)
+                surf.base_values[base] = fill_missing(value, getattr(surf, attribute))
                 set_envelopes(surf, b.name, envelopes)
             elif not (
                 set_field(surf, b.name, block_data(b), {b"SMAN": ("angle", "f")})
