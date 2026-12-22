@@ -32,7 +32,7 @@ Choose File > Import > LightWave Object (.lwo), or drag a file into the 3D View.
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
 
-LWO files store the path that each image had on the computer the file was saved on. The addon looks for an image with the same name in the folder of the object, and the folders below it. If one is missing, it asks for another folder to search.
+LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it. If one is missing, it asks for another folder to search.
 
 ## What is imported
 
