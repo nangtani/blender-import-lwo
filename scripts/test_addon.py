@@ -8,7 +8,27 @@ except Exception as e:
     sys.exit(1)
 
 
+def restore_requirements():
+    """Put back the requirements files that blender-addon-tester installs without.
+
+    Its setup.cfg does not list them as package data, so pip drops them. Without
+    them pytest is never installed inside Blender and no test can run.
+    """
+    package_dir = os.path.dirname(os.path.abspath(BAT.__file__))
+    for name, text in (
+        ("blender_requirements.txt", "pytest\ncoverage\npytest-cov\n"),
+        ("requirements.txt", ""),
+    ):
+        path = os.path.join(package_dir, name)
+        if not os.path.exists(path):
+            print(f"Restoring missing {path}")
+            with open(path, "w") as f:
+                f.write(text)
+
+
 def main():
+    restore_requirements()
+
     if len(sys.argv) > 1:
         addon = sys.argv[1]
     else:
