@@ -78,6 +78,9 @@ PROJECTIONS = {
 }
 UV_PROJECTION = 5
 
+# The mesh attribute with where the points are without the pivot of the layer.
+POSITION = "lwo_position"
+
 # LWOB files have the projection as text.
 PROJECTION_NAMES = {
     "Planar Image Map": 0,
@@ -143,6 +146,11 @@ def get_color_layers(surf):
     return [_layer(texture) for texture in textures]
 
 
+def is_projected(surf):
+    """Return whether an image is placed on the object, without a UV map."""
+    return any(layer.projection in PROJECTIONS for layer in get_color_layers(surf))
+
+
 def use_stored_paths(lwo):
     """Give images that aren't found the path in the file, and return their names."""
     names = set()
@@ -169,11 +177,21 @@ def load_image(image_path):
     return image
 
 
-def add_mapping(tree, layer, turn):
-    """Add the nodes that place an image on the object, without a UV map."""
+def add_mapping(tree, layer, turn, has_pivot):
+    """Add the nodes that place an image on the object, without a UV map.
+
+    The origin of an object is the pivot of its layer, but the place of an image
+    doesn't depend on it. With has_pivot the meshes have the attribute POSITION.
+    """
     x, y, z = layer.center
     heading, pitch, bank = layer.rotation
-    coordinates = tree.nodes.new("ShaderNodeTexCoord")
+    if has_pivot:
+        coordinates = tree.nodes.new("ShaderNodeAttribute")
+        coordinates.attribute_name = POSITION
+        position = coordinates.outputs["Vector"]
+    else:
+        coordinates = tree.nodes.new("ShaderNodeTexCoord")
+        position = coordinates.outputs["Object"]
     place = tree.nodes.new("ShaderNodeMapping")
     place.vector_type = "TEXTURE"
     place.inputs["Location"].default_value = (x, z, y)
@@ -188,12 +206,12 @@ def add_mapping(tree, layer, turn):
     center.inputs["Location"].default_value = (0.5, 0.5, 0.5)
     center.inputs["Rotation"].default_value = Matrix(turn).to_euler("XYZ")
 
-    tree.links.new(coordinates.outputs["Object"], place.inputs["Vector"])
+    tree.links.new(position, place.inputs["Vector"])
     tree.links.new(place.outputs["Vector"], center.inputs["Vector"])
     return [coordinates, place, center]
 
 
-def add_layer(tree, layer, image, below, color):
+def add_layer(tree, layer, image, below, color, has_pivot):
     """Add the nodes of an image, and return the output with the color.
 
     below is the output of the layer under this one. If there isn't one, the
@@ -205,7 +223,7 @@ def add_layer(tree, layer, image, below, color):
     row = [texture]
     if layer.projection in PROJECTIONS:
         texture.projection, turns = PROJECTIONS[layer.projection]
-        row = add_mapping(tree, layer, turns[layer.axis]) + row
+        row = add_mapping(tree, layer, turns[layer.axis], has_pivot) + row
         tree.links.new(row[-2].outputs["Vector"], texture.inputs["Vector"])
     elif layer.uvname:
         uv_map = tree.nodes.new("ShaderNodeUVMap")
@@ -245,7 +263,7 @@ def add_layer(tree, layer, image, below, color):
     return output, row
 
 
-def add_color_images(tree, surf, socket):
+def add_color_images(tree, surf, socket, has_pivot):
     """Connect the images on the color of a surface to the shader."""
     output = None
     rows = []
@@ -259,7 +277,8 @@ def add_color_images(tree, surf, socket):
             print(f"WARNING: {surf.name}: {image.name} is not connected")
             tree.nodes.new("ShaderNodeTexImage").image = image
             continue
-        output, row = add_layer(tree, layer, image, output, socket.default_value)
+        color = socket.default_value
+        output, row = add_layer(tree, layer, image, output, color, has_pivot)
         rows.append(row)
     if output is not None:
         tree.links.new(output, socket)
@@ -271,7 +290,7 @@ def add_color_images(tree, surf, socket):
             node.location = (x - 300 * (j + 1), y - 350 * (len(rows) - 1 - i))
 
 
-def lwo2cycles(surf_data):
+def lwo2cycles(surf_data, has_pivot=False):
     m = _material(surf_data.name)
     mat_name = surf_data.name
 
@@ -285,6 +304,6 @@ def lwo2cycles(surf_data):
     d = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     d.inputs[0].default_value = color
 
-    add_color_images(m.mat.node_tree, surf_data, d.inputs[0])
+    add_color_images(m.mat.node_tree, surf_data, d.inputs[0], has_pivot)
 
     return m

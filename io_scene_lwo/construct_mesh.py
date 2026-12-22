@@ -22,7 +22,7 @@ import bmesh
 import bpy
 import mathutils
 
-from .gen_material import get_existing, lwo2cycles
+from .gen_material import POSITION, get_existing, is_projected, lwo2cycles
 from .lwo_strut.lwoBase import _obj_surf
 
 
@@ -100,19 +100,42 @@ def build_armature(layer_data, bones):
         prev_bone = nb
 
 
-def build_material(surf, ch):
+def build_material(surf, ch, has_pivot=False):
     m = get_existing(surf, ch.use_existing_materials)
     if m is None:
-        m = lwo2cycles(surf)
+        m = lwo2cycles(surf, has_pivot)
     return m
 
 
-def build_materials(lwo, ch):
+def get_surf_names(lwo, layer_data):
+    return {lwo.tags[i] for i in layer_data.surf_tags if 0 <= i < len(lwo.tags)}
+
+
+def get_position_surfs(lwo):
+    """Return the names of the surfaces that need the attribute POSITION.
+
+    Those have projected images, and are used on a layer with a pivot.
+    """
+    names = set()
+    for layer_data in lwo.layers:
+        if any(layer_data.pivot):
+            names |= get_surf_names(lwo, layer_data)
+    return {n for n in names if n in lwo.surfs and is_projected(lwo.surfs[n])}
+
+
+def add_positions(me, pivot):
+    """Keep where the points are without the pivot, for projected images."""
+    positions = me.attributes.new(POSITION, "FLOAT_VECTOR", "POINT")
+    for vertex, value in zip(me.vertices, positions.data, strict=True):
+        value.vector = vertex.co + mathutils.Vector(pivot)
+
+
+def build_materials(lwo, ch, position_surfs):
     print(f"Adding {len(lwo.surfs)} Materials")
 
     # renderer = bpy.context.scene.render.engine
     for key, surf in lwo.surfs.items():
-        lwo.materials[key] = build_material(surf, ch)
+        lwo.materials[key] = build_material(surf, ch, key in position_surfs)
 
 
 def get_surf_tags(layer_data):
@@ -203,7 +226,8 @@ def build_objects(lwo, ch):
     """Using the gathered data, create the objects."""
     ob_dict = {}  # Used for the parenting setup.
 
-    build_materials(lwo, ch)
+    position_surfs = get_position_surfs(lwo)
+    build_materials(lwo, ch, position_surfs)
 
     # Single layer objects use the object file's name instead.
     if len(lwo.layers) and lwo.layers[-1].name == "Layer 1":
@@ -222,6 +246,8 @@ def build_objects(lwo, ch):
         me = bpy.data.meshes.new(layer_data.name)
         me.from_pydata(layer_data.pnts, [], layer_data.pols)
         # me.validate()
+        if position_surfs & get_surf_names(lwo, layer_data):
+            add_positions(me, layer_data.pivot)
 
         # https://developer.blender.org/T75884
         check_ngons = True

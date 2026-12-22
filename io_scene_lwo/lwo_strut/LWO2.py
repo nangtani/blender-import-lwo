@@ -266,7 +266,11 @@ class LWO2(LWOBase):
             pnt = self.layers[-1].pnts[pnt_id]
 
             if is_abs:
-                deltas.append([pnt_id, pos[0], pos[2], pos[1]])
+                # The same place as in read_pnts: Y and Z swapped, from the pivot.
+                pivot = self.layers[-1].pivot
+                deltas.append(
+                    [pnt_id, pos[0] - pivot[0], pos[2] - pivot[1], pos[1] - pivot[2]]
+                )
             else:
                 # Swap the Y and Z to match Blender's pitch.
                 deltas.append(

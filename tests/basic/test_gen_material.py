@@ -2,6 +2,7 @@
 
 import importlib
 import os
+import struct
 
 import bpy
 import pytest
@@ -191,3 +192,57 @@ def test_lwob_image():
     texture.cntr = (1.0, 0.0, 0.0)
     image = source(base_color(make_material(texture)))
     assert place(image, (2, 2, 0))[:2] == pytest.approx((1, 1), abs=1e-5)
+
+
+def chunk(name, data, size=">I"):
+    return name + struct.pack(size, len(data)) + data + b"\0" * (len(data) % 2)
+
+
+def write_layers(path, *pivots):
+    """Write a layer for each pivot, with a triangle and the same planar image."""
+    points = ((3, 4, 5), (4, 4, 5), (4, 5, 5))  # The same place in all layers.
+    body = chunk(b"TAGS", b"Default\0")
+    for i, pivot in enumerate(pivots):
+        body += chunk(b"LAYR", struct.pack(">HHfff", i, 0, *pivot) + b"%d\0" % i)
+        body += chunk(b"PNTS", b"".join(struct.pack(">fff", *p) for p in points))
+        body += chunk(b"POLS", b"FACE" + struct.pack(">4H", 3, 0, 1, 2))
+        body += chunk(b"PTAG", b"SURF" + struct.pack(">HH", 0, 0))
+    still = chunk(b"STIL", os.fsencode(IMAGE) + b"\0", ">H")
+    body += chunk(b"CLIP", struct.pack(">I", 1) + still)
+    header = b"\x80\0" + chunk(b"CHAN", b"COLR", ">H")
+    center = chunk(b"CNTR", struct.pack(">fffH", 3, 4, 5, 0), ">H")
+    blok = chunk(b"IMAP", header, ">H") + chunk(b"TMAP", center, ">H")
+    blok += chunk(b"PROJ", struct.pack(">H", 0), ">H")
+    blok += chunk(b"AXIS", struct.pack(">H", 2), ">H")
+    blok += chunk(b"IMAG", struct.pack(">H", 1), ">H")
+    surf = b"Default\0\0\0" + chunk(b"BLOK", blok, ">H")
+    path.write_bytes(chunk(b"FORM", b"LWO2" + body + chunk(b"SURF", surf)))
+
+
+@pytest.mark.parametrize(
+    "pivots", [[(1, 2, 3)], [(0, 0, 0), (1, 2, 3)], [(1, 2, 3), (7, 8, 9)]]
+)
+def test_projected_image_ignores_the_pivot(tmp_path, pivots):
+    path = tmp_path / "pivots.lwo"
+    write_layers(path, *pivots)
+    material = load_material(str(path))
+    center = source(source(base_color(material)).inputs["Vector"])
+    mapping = source(center.inputs["Vector"])
+    (link,) = mapping.inputs["Vector"].links
+    assert link.from_node.type == "ATTRIBUTE"
+    assert link.from_socket.name == "Vector"
+    # The first point is at the center of the image. Y and Z are swapped.
+    assert tuple(mapping.inputs["Location"].default_value) == (3, 5, 4)
+    meshes = [ob.data for ob in bpy.data.objects if ob.type == "MESH"]
+    assert len(meshes) == len(pivots)
+    for mesh in meshes:
+        positions = mesh.attributes[link.from_node.attribute_name]
+        assert tuple(positions.data[0].vector) == (3, 5, 4)
+
+
+def test_projected_image_without_a_pivot(tmp_path):
+    path = tmp_path / "no_pivot.lwo"
+    write_layers(path, (0, 0, 0))
+    image = source(base_color(load_material(str(path))))
+    assert place(image, (3, 5, 4))[:2] == pytest.approx((0.5, 0.5))
+    assert not any("lwo_position" in mesh.attributes for mesh in bpy.data.meshes)
