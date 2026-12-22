@@ -14,6 +14,17 @@ all:
 	python scripts/test_addon.py $(BLENDER_ADDON) 5.2
 	python scripts/test_addon.py $(BLENDER_ADDON) 5.3
 
+# Update the copy of the LWO parser, https://github.com/nangtani/lwo_strut, from
+# a clone of it. Make changes to the parser there, not in the copy.
+LWO_STRUT ?= ../lwo_strut
+.PHONY: lwo_strut
+lwo_strut:
+	test -f $(LWO_STRUT)/lwo_strut/lwoObject.py
+	rm -rf $(BLENDER_ADDON)/lwo_strut
+	mkdir $(BLENDER_ADDON)/lwo_strut
+	cp $(LWO_STRUT)/lwo_strut/*.py $(BLENDER_ADDON)/lwo_strut
+	git -C $(LWO_STRUT) describe --always --dirty --abbrev=40 --exclude '*' > $(BLENDER_ADDON)/lwo_strut/COMMIT
+
 # get:
 # # 	python3 scripts.old/get_blender.py 3.6.21
 # # 	python3 scripts.old/get_blender.py 3.5

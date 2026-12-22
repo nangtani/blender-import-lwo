@@ -50,7 +50,11 @@ from bpy_extras.io_utils import ImportHelper
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
 
-from .lwoObject import lwoObject, lwoNoImageFoundException, lwoUnsupportedFileException
+from .lwo_strut.lwoObject import lwoObject
+from .lwo_strut.lwoExceptions import (
+    lwoNoImageFoundException,
+    lwoUnsupportedFileException,
+)
 from .construct_mesh import build_objects
 
 bl_info = {
@@ -233,6 +237,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
                 bpy.ops.wm.messagebox(
                     "INVOKE_DEFAULT", message=str(err)
                 )  # gui: no cover
+                return {"CANCELLED"}
         except Exception as err:
             self.report({"ERROR"}, f"Browser operation failed: {err}")
             return {"CANCELLED"}
