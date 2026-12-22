@@ -119,7 +119,7 @@ PRINCIPLED_CHANNELS = {
 }
 
 # The color of a normal map where it doesn't change the normal.
-FLAT_NORMAL = (0.5, 0.5, 1.0, 1.0)
+FLAT_NORMAL: tuple[float, ...] = (0.5, 0.5, 1.0, 1.0)
 
 # The inputs of the Surface node in LWO2 files.
 SURFACE_INPUTS = {"Color": "COLR", "Normal": "NORM"}
