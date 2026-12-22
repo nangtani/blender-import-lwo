@@ -136,33 +136,18 @@ def apply_vertex_normals(me, vnorms):
     # A zero vector keeps the normal that Blender calculates.
     normals = [vnorms.get(v.index, (0.0, 0.0, 0.0)) for v in me.vertices]
 
-    # Before Blender 4.1 custom normals are ignored without auto smooth.
-    if hasattr(me, "use_auto_smooth"):
-        me.use_auto_smooth = True
     me.normals_split_custom_set_from_vertices(normals)
 
 
 def apply_edge_weights(me, edge_weights):
     """Set edge creases from a map of "vertex vertex" to weight."""
-    # Blender 4.0 replaced MeshEdge.crease with a mesh attribute.
-    creases = None
-    if "crease" not in bpy.types.MeshEdge.bl_rna.properties:
-        creases = me.edge_creases_ensure()
-    elif hasattr(me, "use_customdata_edge_crease"):
-        # Without this Blender 3.3 loses the creases in bmesh.
-        me.use_customdata_edge_crease = True
-
+    creases = me.edge_creases_ensure()
     for edge in me.edges:
         v0, v1 = edge.vertices
         weight = edge_weights.get(f"{v0} {v1}", edge_weights.get(f"{v1} {v0}"))
         if weight is None:
             continue
-        # Only MeshEdge.crease limits the value itself.
-        weight = min(max(weight, 0.0), 1.0)
-        if creases is None:
-            edge.crease = weight
-        else:
-            creases.data[edge.index].value = weight
+        creases.data[edge.index].value = min(max(weight, 0.0), 1.0)
 
 
 def build_objects(lwo, ch):
