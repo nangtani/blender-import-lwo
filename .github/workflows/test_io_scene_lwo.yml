@@ -38,7 +38,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ${{ env.BLENDER_CACHE }}
-        key: ${{ matrix.os }}-blender-${{ matrix.blender-version }}
+        key: ${{ matrix.os }}-blender-${{ matrix.blender-version }}-${{ hashFiles('blender_requirements.txt') }}
 #     - name: Setup Environment
 #       run: |
 #         # This testing script will make use of BLENDER_VERSION and BLENDER_CACHE
