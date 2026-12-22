@@ -1,0 +1,4 @@
+black==26.12.0
+mypy==2.5.0
+pyflakes==4.1.0
+ruff==0.17.8

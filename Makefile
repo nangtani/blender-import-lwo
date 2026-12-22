@@ -3,7 +3,7 @@ BLENDER_ADDON ?= io_scene_lwo
 
 default:
 	@echo $(BLENDER_VERSION)
-	$(MAKE) flake8
+	$(MAKE) lint
 	python scripts/test_addon.py $(BLENDER_ADDON) $(BLENDER_VERSION)
 
 all:
@@ -31,20 +31,29 @@ lwo_strut:
 # # 	python3 scripts.old/get_blender.py 3.0
 # # 	python3 scripts.old/get_blender.py 2.82
 
-flake8:
-	@flake8 $(BLENDER_ADDON) --count --show-source --statistics
+# These leave out scripts.old, and the copy of lwo_strut, which is checked in its
+# own repo. The settings are in pyproject.toml.
+.PHONY: lint black pyflakes ruff mypy format
+lint: black pyflakes ruff mypy
 
-lint:
-	pyflakes io_scene_lwo
-	ruff check io_scene_lwo
+black:
+	black --check --diff .
+
+# pyflakes has no settings, so the files are listed here. It takes the text in
+# Blender's properties for type hints, so __init__.py is left to ruff, which has
+# the same checks.
+pyflakes:
+	pyflakes $(BLENDER_ADDON)/[!_]*.py scripts tests
+
+ruff:
+	ruff check .
 
 mypy:
-	mypy io_scene_lwo
+	mypy
 
 format:
-	black io_scene_lwo
-
-checks: format lint mypy
+	ruff check --select I --fix .
+	black .
 
 GIT_TAG?=1.4.7
 GIT_TAGX:=$(shell echo "$(GIT_TAG)" | sed 's/\./, /g')
@@ -57,7 +66,7 @@ release:
 version = "${GIT_TAG}"' io_scene_lwo/blender_manifest.toml
 	sed -i '/\"version/c\
     "version": (${GIT_TAGX}),' io_scene_lwo/__init__.py
-	sed -i '/\"blender/c\
+	sed -i '/^    \"blender\":/c\
     "blender": (4, 2, 0),' io_scene_lwo/__init__.py
 	sed -i '/expect_version = (1/c\
     expect_version = (${GIT_TAGX})'  tests/basic/test_version.py
@@ -74,7 +83,7 @@ xx:
 version = "${GIT_TAG}"' io_scene_lwo/blender_manifest.toml
 	sed -i '/\"version/c\
     "version": (${GIT_TAGX}),' io_scene_lwo/__init__.py
-	sed -i '/\"blender/c\
+	sed -i '/^    \"blender\":/c\
     "blender": (4, 2, 0),' io_scene_lwo/__init__.py
 	sed -i '/expect_version = (1/c\
     expect_version = (${GIT_TAGX})'  tests/basic/test_version.py

@@ -1,4 +1,5 @@
 """Check the mesh data itself, which the reference blends do not compare."""
+
 import struct
 
 import bpy
@@ -31,9 +32,7 @@ def write_lwo(path, points, polygons, edge_weights=(), surf_tags=None):
     """
     surf_tags = surf_tags or [0] * len(polygons)
     pnts = b"".join(struct.pack(">fff", *p) for p in points)
-    pols = b"".join(
-        struct.pack(f">H{len(p)}H", len(p), *p) for p in polygons
-    )
+    pols = b"".join(struct.pack(f">H{len(p)}H", len(p), *p) for p in polygons)
     ptag = b"".join(
         struct.pack(">HH", i, tag) for i, tag in enumerate(surf_tags) if tag is not None
     )
@@ -67,7 +66,9 @@ def corner_normals(mesh):
 
 def edge_creases(mesh):
     values = [c.value for c in mesh.edge_creases.data]
-    return {tuple(sorted(e.vertices)): v for e, v in zip(mesh.edges, values)}
+    return {
+        tuple(sorted(e.vertices)): v for e, v in zip(mesh.edges, values, strict=True)
+    }
 
 
 def test_vertex_normals_are_applied():
@@ -117,7 +118,9 @@ def test_repeated_points_do_not_hang(tmp_path):
     assert len(mesh.polygons) == 6
 
 
-@pytest.mark.parametrize("tag, name", [(1, "Missing"), (7, "Default.001"), (None, "Default.001")])
+@pytest.mark.parametrize(
+    "tag, name", [(1, "Missing"), (7, "Default.001"), (None, "Default.001")]
+)
 def test_missing_surface_gets_its_own_material(tmp_path, tag, name):
     # The file has no surface for tag 1, there is no tag 7 at all, and with None
     # the polygons have no tag.

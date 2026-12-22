@@ -1,13 +1,11 @@
-import os
-import re
 import copy
-import zipfile
-import shutil
+import os
 import types
-import bpy
-import bmesh
-from mathutils import Vector, Matrix, Euler, Quaternion
 from pprint import pprint
+
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 
 class blCopy:
@@ -18,7 +16,7 @@ class blCopy:
         self.bl.pop("select", None)  # not really something that can be diffed
 
     def __repr__(self):
-        return self.bl_name
+        return self.bl["name"]
 
     def pprint(self):
         pprint(self.bl)
@@ -152,7 +150,7 @@ def checkType(x):
     elif isinstance(x, (bpy.types.bpy_prop_array, bpy.types.bpy_prop_collection)):
         # print(x, "bpy.types.bpy_prop_collection")
         i = type(x)
-        w = {i: []}
+        w: dict[type, list] = {i: []}
         for y in x:
             z = checkType(y)
             # print("z", z)
@@ -193,13 +191,10 @@ def diff_files(outfile0, outfile1, error_count=0):
     if os.path.isfile(outfile1):
         print(f"Reference blend present: {outfile1}")
     else:
-        print(f"No reference blend present: {outfile1}")
-        assert False
-        return
+        raise AssertionError(f"No reference blend present: {outfile1}")
 
     bpy.ops.wm.open_mainfile(filepath=outfile0)
     o0 = {}
-    m0 = {}
     for k in bpy.data.objects.keys():
         j = bpy.data.objects[k].copy()
         o0[k] = blCopy(j, bpy.data.objects[k].name)
@@ -208,7 +203,7 @@ def diff_files(outfile0, outfile1, error_count=0):
     #         j = bpy.data.meshes[k].copy()
     #         m0[k] = blCopy(j, bpy.data.meshes[k].name)
     #         bpy.data.meshes.remove(j)
-    n0 = {}
+    n0: dict[str, dict[str, int]] = {}
     for k in bpy.data.meshes.keys():
         bm = bmesh.new()
         bm.from_mesh(bpy.data.meshes[k])
@@ -223,7 +218,6 @@ def diff_files(outfile0, outfile1, error_count=0):
 
     bpy.ops.wm.open_mainfile(filepath=outfile1)
     o1 = {}
-    m1 = {}
     for k in bpy.data.objects.keys():
         j = bpy.data.objects[k].copy()
         o1[k] = blCopy(j, bpy.data.objects[k].name)
@@ -232,7 +226,7 @@ def diff_files(outfile0, outfile1, error_count=0):
     #         j = bpy.data.meshes[k].copy()
     #         m1[k] = blCopy(j, bpy.data.meshes[k].name)
     #         bpy.data.meshes.remove(j)
-    n1 = {}
+    n1: dict[str, dict[str, int]] = {}
     for k in bpy.data.meshes.keys():
         bm = bmesh.new()
         bm.from_mesh(bpy.data.meshes[k])
@@ -257,7 +251,7 @@ def diff_files(outfile0, outfile1, error_count=0):
 
         for a in x.bl.keys():
             # print(a)
-            if not a in y.bl.keys():
+            if a not in y.bl.keys():
                 print(f"<{a}> in not in dst")
             if "session_uid" == a:
                 pass
@@ -265,7 +259,7 @@ def diff_files(outfile0, outfile1, error_count=0):
                 print(f"<{a}> is different")
                 pprint(x.bl[a])
                 pprint(y.bl[a])
-                assert False
+                raise AssertionError("The blends are different")
 
     #     for k in m0.keys():
     #         x = m0[k]
@@ -273,7 +267,7 @@ def diff_files(outfile0, outfile1, error_count=0):
     #
     #         for a in x.bl.keys():
     #             #print(a)
-    #             if not a in y.bl.keys():
+    #             if a not in y.bl.keys():
     #                 print(f"<{a}> in not in dst")
     #             if not x.bl[a] == y.bl[a]:
     #                 print(f"<{a}> is different")
@@ -295,20 +289,20 @@ def diff_files(outfile0, outfile1, error_count=0):
         print("<> different set of mesh keys")
         print(n0.keys())
         print(n1.keys())
-        assert False
+        raise AssertionError("The blends are different")
     for k in n0.keys():
-        x = n0[k]
-        y = n1[k]
-        if not len(x.keys()) == len(y.keys()):
+        mesh0 = n0[k]
+        mesh1 = n1[k]
+        if not len(mesh0.keys()) == len(mesh1.keys()):
             print("<> different set of keys")
-            print(x.keys())
-            print(y.keys())
-            assert False
-        for a, b in x.items():
-            if not a in y.keys():
+            print(mesh0.keys())
+            print(mesh1.keys())
+            raise AssertionError("The blends are different")
+        for a in mesh0:
+            if a not in mesh1.keys():
                 print(f"<{a}> in not in dst")
-            if not x[a] == y[a]:
+            if not mesh0[a] == mesh1[a]:
                 print(f"<{a}> is different")
-                pprint(x[a])
-                pprint(y[a])
-                assert False
+                pprint(mesh0[a])
+                pprint(mesh1[a])
+                raise AssertionError("The blends are different")

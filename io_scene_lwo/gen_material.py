@@ -17,6 +17,7 @@
 # ##### END GPL LICENSE BLOCK #####
 
 import os
+
 import bpy
 
 # from .NodeArrange import nodemargin, ArrangeNodesOp, values
@@ -40,7 +41,7 @@ def get_existing(surf, use_existing_materials):
     if not use_existing_materials:
         return m
     x = bpy.data.materials.get(surf.name)
-    if not x is None:
+    if x is not None:
         m = _material(surf.name)
         m.mat = x
         m.smooth = surf.smooth

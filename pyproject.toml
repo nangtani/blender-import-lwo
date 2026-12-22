@@ -1,0 +1,53 @@
+# io_scene_lwo/lwo_strut is a copy, it is checked in its own repo. scripts.old
+# isn't used any more.
+
+[tool.black]
+target-version = ["py311"]
+extend-exclude = "^/(io_scene_lwo/lwo_strut|scripts\\.old)/"
+
+[tool.ruff]
+# Blender 4.2, the oldest supported version, has Python 3.11.
+target-version = "py311"
+line-length = 127
+extend-exclude = ["io_scene_lwo/lwo_strut", "scripts.old"]
+
+[tool.ruff.lint]
+# F is pyflakes, E and W are pycodestyle, I sorts the imports, UP finds code
+# for older versions of Python, and B finds likely bugs.
+select = ["E", "W", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["io_scene_lwo", "scripts", "tests"]
+exclude = ["^io_scene_lwo/lwo_strut/"]
+# The tests import the helpers from here
+mypy_path = ["scripts"]
+# Most folders don't have an __init__.py
+explicit_package_bases = true
+# Most functions don't have type hints, check what is inside them as well.
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+# These only exist inside Blender, or come with blender-addon-tester.
+[[tool.mypy.overrides]]
+module = [
+    "addon_helper",
+    "blender_addon_tester.*",
+    "bmesh",
+    "bpy.*",
+    "bpy_extras.*",
+    "mathutils",
+    "pytest",
+]
+ignore_missing_imports = true
+
+# Blender's properties are type hints that call a function.
+[[tool.mypy.overrides]]
+module = "io_scene_lwo"
+disable_error_code = ["valid-type"]
+
+# Only read for its types, its own repo reports the errors.
+[[tool.mypy.overrides]]
+module = "io_scene_lwo.lwo_strut.*"
+follow_imports = "silent"

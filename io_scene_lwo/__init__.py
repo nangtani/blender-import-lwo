@@ -46,16 +46,16 @@
 #     Made edge creation safer.
 # 1.0 First Release
 import bpy
-from bpy_extras.io_utils import ImportHelper
+from bpy.props import BoolProperty, StringProperty
 from bpy.types import Operator
-from bpy.props import StringProperty, BoolProperty
+from bpy_extras.io_utils import ImportHelper
 
-from .lwo_strut.lwoObject import lwoObject
+from .construct_mesh import build_objects
 from .lwo_strut.lwoExceptions import (
     lwoNoImageFoundException,
     lwoUnsupportedFileException,
 )
-from .construct_mesh import build_objects
+from .lwo_strut.lwoObject import lwoObject
 
 bl_info = {
     "name": "Import LightWave Objects",
@@ -66,7 +66,7 @@ bl_info = {
     "description": "Imports a LWO file including any UV, Morph and Color maps. "
     "Can convert Skelegons to an Armature.",
     "warning": "",
-#     "Scripts/Import-Export/LightWave_Object",
+    #     "Scripts/Import-Export/LightWave_Object",
     "category": "Import-Export",
 }
 
@@ -184,7 +184,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
 
     file_handler = {
         "extensions": [".lwo", ".lwo2"],
-    "blender": (4, 2, 0),
+        "appcategories": ["blender"],  # For drag/drop into Blender window
     }
 
     bpy.types.Scene.ch = None
