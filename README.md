@@ -1,56 +1,98 @@
 [![Tests](https://github.com/nangtani/blender-import-lwo/actions/workflows/test_io_scene_lwo.yml/badge.svg)](https://github.com/nangtani/blender-import-lwo/actions/workflows/test_io_scene_lwo.yml)
 [![codecov](https://codecov.io/gh/nangtani/blender-import-lwo/branch/master/graph/badge.svg)](https://codecov.io/gh/nangtani/blender-import-lwo)
-# Download ADDON here:
-What you see here is a project wrapped around an addon to enable testing, the addon itself is the subdirectory, `io_scene_lwo`.  If you just want the addon it is maintained in the release area:
-[releases](https://github.com/nangtani/blender-import-lwo/releases)
 
 # Blender LWO Importer
 
-This is a [lightwave](https://www.lightwave3d.com/) importer addon for [Blender](https://www.blender.org/). 
+This is a [LightWave](https://www.lightwave3d.com/) importer addon for [Blender](https://www.blender.org/).
 
-It reads a lightwave object file, LWO, and converts it into a mesh with materials inside blender.
+It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. All three versions of the format are supported:
 
-This design was forked from the blender-addons repo before it was removed from that [repo](https://github.com/nangtani/blender-addons/commit/31608d8ee37bd753573a10482a2514787b80f923).
+| Format | LightWave version |
+| --- | --- |
+| LWOB | before 6 |
+| LWO2 | 6 and later |
+| LWO3 | 2018 and later |
 
-* Support LWO, LWO2 and LWO3 format
-* Support for cycles
-* GUI navigation for missing images directory
-* NGON support for keyhole NGONs
-* Principled BSDF support
-* LWO parsing is wholly in its own module, [lwo_strut](https://github.com/nangtani/lwo_strut), no blender elements, it can be used in other non blender projects.
-* Regressable tests with checked in LWO examples
+## Install
 
-## blender-addon-tester 
+Blender 4.2 or later is needed. For an older Blender use [release 1.4.8](https://github.com/nangtani/blender-import-lwo/releases/tag/v1.4.8) or earlier.
 
-Tests exist for this addon. Tests are written in `pytest` and are enabled using the [`blender-addon-tester`](https://pypi.org/project/blender-addon-tester).  
+1. Download `io_scene_lwo.zip` from the [releases](https://github.com/nangtani/blender-import-lwo/releases) page. Don't unzip it.
+2. If you have version 1.4.8 or earlier installed, remove it first. The addon has a new id, so Blender doesn't replace the old one.
+3. In Blender open Edit > Preferences > Add-ons, and choose Install from Disk in the menu at the top right.
 
-This allows testing to be completed on multiple versions of blender, including the nightly builds.  This flags any changes to the Blender Addon API that breaks the addon closer to when it happens.
+The rest of this repo is a project wrapped around the addon to enable testing, the addon itself is the subdirectory `io_scene_lwo`.
 
-Blender 4.2 is the oldest supported version. Tests run on Blender 4.2, 4.5, 5.2 and 5.3.
+## Use
 
-To run tests locally:
+Choose File > Import > LightWave Object (.lwo). These options are available:
 
-    `pip install "blender-addon-tester>=0.12.2"`
-    `python scripts\test_addon.py io_scene_lwo 4.5`
+* **Apply SubD Modifier:** adds a Subdivision Surface modifier to layers with subpatches
+* **Load Hidden Layers:** also imports the layers that are hidden in the file
+* **Create Armature:** makes an armature from skelegons
+* **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
+
+LWO files store the path that each image had on the computer the file was saved on. The addon looks for an image with the same name in the folder of the object, and the folders below it. If one is missing, it asks for another folder to search.
+
+## What is imported
+
+* Layers, with their names, pivots and parents
+* Polygons, including keyhole NGONs. Polygons with more than 4 points are split into triangles
+* UV maps, vertex colors, weight maps, morphs, edge weights and vertex normals
+* Subpatches and skelegons
+* Materials, as a Principled BSDF with the color of the surface
+
+Images that are used for the color of a surface are loaded, and added to the material as an Image Texture node. The node isn't connected yet, so connect it to Base Color yourself.
+
+### LWO3
+
+LWO3 files import in the same way as the older formats. The difference is in the surfaces, which LightWave 2018 and later store as a network of nodes:
+
+* The color is taken from the material node that is connected to the surface
+* Color images that are connected to a Standard, Principled BSDF or Dielectric material are added, as above
+* For any other type of material only the color is used
+
+## Not supported (yet)
+
+* LightWave Scene files, LWS
+* Connecting the images in a material
+* Roughness, metallic, transparency and normal maps. The parser reads these, but they aren't used in the Blender material
+* Procedural textures and gradients
+
+## LWO parser
+
+LWO parsing is wholly in its own module, [lwo_strut](https://github.com/nangtani/lwo_strut). It has no Blender elements, so it can be used in other projects.
+
+`io_scene_lwo/lwo_strut` is an unmodified copy of it, the commit it was copied from is in the file `COMMIT`. Make changes to the parser in that repo, then copy it from a clone with:
+
+    make lwo_strut LWO_STRUT=../lwo_strut
+
+## Tests
+
+The tests import the LWO examples that are checked in, and compare the results with saved Blender files. They are written in `pytest`, and run with [`blender-addon-tester`](https://pypi.org/project/blender-addon-tester). This allows testing on multiple versions of Blender, and flags changes to the Blender API that break the addon closer to when they happen.
+
+GitHub runs the tests on Blender 4.2, 4.5, 5.2 and 5.3. To run them locally:
+
+    pip install -r blender_requirements.txt
+    python scripts/test_addon.py io_scene_lwo 4.5
 
 ## Code checks
 
 The code is formatted with `black`, and checked with `pyflakes`, `ruff` and `mypy`. GitHub runs all four on every push. To run them locally:
 
-    `pip install -r requirements-lint.txt`
-    `make lint`
+    pip install -r requirements-lint.txt
+    make lint
 
 `make format` sorts the imports and formats the code. The settings are in `pyproject.toml`.
 
-## Not supported (yet)
+## Making a release
 
-* Lightwave Scene files, LWS
+On an up-to-date `main`:
 
-## LWO parser
+    make release GIT_TAG=1.5.0
+    make package BLENDER=/path/to/blender
 
-`io_scene_lwo/lwo_strut` is an unmodified copy of [lwo_strut](https://github.com/nangtani/lwo_strut), the commit it was copied from is in the file `COMMIT`. Make changes to the parser in that repo, then copy it from a clone with:
-
-    `make lwo_strut LWO_STRUT=../lwo_strut`
+`make release` sets the version, commits it, and pushes the commit and the tag. `make package` builds `io_scene_lwo.zip` with Blender's own tool, attach that to the release on GitHub.
 
 ## Questions or Issues
 
@@ -58,8 +100,12 @@ Please raise any issues or requests via the [github issues page](https://github.
 
 ## LWO Specification
 
-You can find the LWO2 format specification found [here](../../wiki/LWO2-file-format-(2001)).
+The LWO2 format is described in [docs/lwo2-file-format.md](docs/lwo2-file-format.md), and in the [wiki](../../wiki/LWO2-file-format-(2001)).
 
-# Old Addon
+## History
 
-The original addon can be found in the official addon repos [here](https://github.com/nangtani/blender-addons-contrib/blob/b1a19799d2ec0dc320b8064d281ee81a1f018b9a/io_import_scene_lwo.py).
+The original addon was written by Ken Nign, and came with Blender. This design was forked from the blender-addons repo before it was removed from that [repo](https://github.com/nangtani/blender-addons/commit/31608d8ee37bd753573a10482a2514787b80f923). The original can still be found in the official addon repos [here](https://github.com/nangtani/blender-addons-contrib/blob/b1a19799d2ec0dc320b8064d281ee81a1f018b9a/io_import_scene_lwo.py).
+
+## License
+
+GPL 3 or later, see [LICENSE](LICENSE).
