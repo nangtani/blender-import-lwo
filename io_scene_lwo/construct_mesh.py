@@ -148,6 +148,9 @@ def apply_edge_weights(me, edge_weights):
     creases = None
     if "crease" not in bpy.types.MeshEdge.bl_rna.properties:
         creases = me.edge_creases_ensure()
+    elif hasattr(me, "use_customdata_edge_crease"):
+        # Without this Blender 3.3 loses the creases in bmesh.
+        me.use_customdata_edge_crease = True
 
     for edge in me.edges:
         v0, v1 = edge.vertices

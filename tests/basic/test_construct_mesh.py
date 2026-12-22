@@ -104,7 +104,9 @@ def test_edge_weights_are_applied(tmp_path):
 
     creases = edge_creases(import_mesh(path))
     assert len(creases) == 12
-    assert sorted(creases.values()) == pytest.approx([0.0] * 9 + [0.5, 1.0, 1.0])
+    # Blender 3.3 stores a crease in one byte.
+    expected = [0.0] * 9 + [0.5, 1.0, 1.0]
+    assert sorted(creases.values()) == pytest.approx(expected, abs=1 / 255)
 
 
 def test_repeated_points_do_not_hang(tmp_path):
