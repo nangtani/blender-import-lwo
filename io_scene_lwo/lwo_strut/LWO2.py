@@ -1025,6 +1025,9 @@ class LWO2(LWOBase):
             self.description = self.read_lwostring()
         elif b"TEXT" == self.chunkname:
             self.comment = self.read_lwostring()
+        elif b"OTAG" == self.chunkname:
+            tag = read_string(self.bytes, 4)[0]
+            self.object_tags.append((self.bytes[:4].decode("ascii").strip(), tag))
         else:
             self.raw.append(LWOBlock(self.chunkname, self.bytes))
             self.debug(f"Chunk kept as raw data: {self.chunkname}")

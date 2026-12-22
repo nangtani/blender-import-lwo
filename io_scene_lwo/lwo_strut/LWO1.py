@@ -66,32 +66,43 @@ class LWO1(LWOBase):
 
         self.layers.append(new_layr)
 
+    def read_pol(self):
+        """Return the point indexes of the next polygon, and its surface number."""
+        (count,) = self.unpack(">H")
+        points = list(self.unpack(f">{count}H"))
+        points.reverse()
+        return points, self.unpack(">h")[0]
+
     def read_pols(self):
         """
         Read the polygons, each one is just a list of point indexes.
         But it also includes the surface index.
         """
         self.info(f"    Reading Layer ({self.layers[-1].name}) Polygons")
-        old_pols_count = len(self.layers[-1].pols)
-        poly = 0
+        layer = self.layers[-1]
+        old_pols_count = len(layer.pols)
 
         while self.offset < len(self.bytes):
-            (pnts_count,) = self.unpack(">H")
-            all_face_pnts = []
-            for _ in range(pnts_count):
-                (face_pnt,) = self.unpack(">H")
-                all_face_pnts.append(face_pnt)
-            all_face_pnts.reverse()
+            points, surface = self.read_pol()
+            if surface == 0:
+                # Surfaces are numbered from 1, so it doesn't have one.
+                self.warning(f"Polygon {len(layer.pols)} has no surface")
+            else:
+                layer.surf_tags.setdefault(abs(surface) - 1, []).append(len(layer.pols))
+            layer.pols.append(points)
 
-            self.layers[-1].pols.append(all_face_pnts)
-            (sid,) = self.unpack(">h")
-            sid = abs(sid) - 1
-            if sid not in self.layers[-1].surf_tags:
-                self.layers[-1].surf_tags[sid] = []
-            self.layers[-1].surf_tags[sid].append(poly)
-            poly += 1
+            if surface < 0:
+                # Detail polygons, these are drawn on top of this one.
+                (details,) = self.unpack(">H")
+                for _ in range(details):
+                    points, surface = self.read_pol()
+                    pols = layer.other_pols.setdefault("DETAIL", [])
+                    if surface != 0:
+                        tags = layer.other_tags.setdefault(("DETAIL", "SURF"), {})
+                        tags[len(pols)] = abs(surface) - 1
+                    pols.append((0, points))
 
-        return len(self.layers[-1].pols) - old_pols_count
+        return len(layer.pols) - old_pols_count
 
     def read_surf(self):
         """Read the object's surface data."""

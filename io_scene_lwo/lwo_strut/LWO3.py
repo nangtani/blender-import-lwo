@@ -256,8 +256,5 @@ class LWO3(LWO2):
             else:
                 self.raw.append(form)
                 self.debug(f"FORM kept as raw data: {form.name}")
-        elif b"OTAG" == self.chunkname:
-            tag = read_string(self.bytes, 4)[0]
-            self.object_tags.append((self.bytes[:4].decode("ascii").strip(), tag))
         else:
             super().mapping_tags()
