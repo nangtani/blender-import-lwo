@@ -39,7 +39,7 @@ def test_load_lwo_ngon0():
 
 def test_load_lwo_raise0():
     infile = "tests/basic/src/LWO2/box/cc0.png"
-    with pytest.raises(RuntimeError, match="lwoUnsupportedFileException"):
+    with pytest.raises(RuntimeError, match="Invalid LWO File Type"):
         load_lwo(infile)
 
 

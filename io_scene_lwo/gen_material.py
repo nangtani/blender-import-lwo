@@ -143,11 +143,29 @@ def get_color_layers(surf):
     return [_layer(texture) for texture in textures]
 
 
+def use_stored_paths(lwo):
+    """Give images that aren't found the path in the file, and return their names."""
+    names = set()
+    for surf in lwo.surfs.values():
+        for textures in surf.textures.values():
+            for texture in textures:
+                path = lwo.clips.get(texture.clipid)
+                if "COLR" == texture.channel and texture.image is None and path:
+                    texture.image = path.replace("\\", "/")
+                    names.add(os.path.basename(texture.image))
+    return sorted(names)
+
+
 def load_image(image_path):
     basename = os.path.basename(image_path)
     image = bpy.data.images.get(basename)
-    if image is None:
+    if image is None and os.path.isfile(image_path):
         image = bpy.data.images.load(image_path)
+    elif image is None:
+        # Blender can look for it later, with Find Missing Files.
+        image = bpy.data.images.new(basename, 1, 1)
+        image.source = "FILE"
+        image.filepath = image_path
     return image
 
 
@@ -234,8 +252,10 @@ def add_color_images(tree, surf, socket):
     for layer in get_color_layers(surf):
         image = load_image(layer.image)
         supported = layer.projection in PROJECTIONS or layer.projection == UV_PROJECTION
-        # Blender can't open some formats, those would make the surface pink.
-        if not (image.size[0] and supported and layer.blend_type):
+        # Blender can't open some formats, those would make the surface pink. So do
+        # missing images, but they are connected for when they are found.
+        broken = os.path.isfile(layer.image) and not image.size[0]
+        if broken or not (supported and layer.blend_type):
             print(f"WARNING: {surf.name}: {image.name} is not connected")
             tree.nodes.new("ShaderNodeTexImage").image = image
             continue

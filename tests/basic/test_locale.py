@@ -1,3 +1,5 @@
+import importlib
+
 import bpy
 import pytest
 from blend_helper import delete_everything
@@ -25,7 +27,12 @@ def translated_names(request):
 
 
 def test_load_lwo_translated_node_names(translated_names):
-    bpy.ops.import_scene.lwo(filepath="tests/basic/src/LWO2/box/box1.lwo")
+    infile = "tests/basic/src/LWO2/box/box1.lwo"
+    bpy.ops.import_scene.lwo(filepath=infile)
+    # The name of the addon's package depends on how it was installed.
+    package = type(bpy.types.Scene.ch).__module__
+    lwo = importlib.import_module(f"{package}.lwo_strut.lwoObject").lwoObject(infile)
+    lwo.read()
 
     materials = [s.material for o in bpy.data.objects for s in o.material_slots]
     assert materials
@@ -34,8 +41,6 @@ def test_load_lwo_translated_node_names(translated_names):
         assert "Principled BSDF" not in nodes
         shaders = [n for n in nodes if n.type == "BSDF_PRINCIPLED"]
         assert len(shaders) == 1
-        surf = next(
-            s for s in bpy.types.Scene.lwo.surfs.values() if s.name == material.name
-        )
+        surf = next(s for s in lwo.surfs.values() if s.name == material.name)
         expected = (*surf.colr[:3], surf.diff)
         assert tuple(shaders[0].inputs[0].default_value) == pytest.approx(expected)

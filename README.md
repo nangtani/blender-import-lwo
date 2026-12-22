@@ -18,8 +18,7 @@ It reads a LightWave object file, LWO, and converts it into a mesh with material
 Blender 4.2 or later is needed. For an older Blender use [release 1.4.8](https://github.com/nangtani/blender-import-lwo/releases/tag/v1.4.8) or earlier.
 
 1. Download `io_scene_lwo.zip` from the [releases](https://github.com/nangtani/blender-import-lwo/releases) page. Don't unzip it.
-2. If you have version 1.4.8 or earlier installed, remove it first. The addon has a new id, so Blender doesn't replace the old one.
-3. In Blender open Edit > Preferences > Add-ons, and choose Install from Disk in the menu at the top right.
+2. In Blender open Edit > Preferences > Add-ons, and choose Install from Disk in the menu at the top right.
 
 The rest of this repo is a project wrapped around the addon to enable testing, the addon itself is the subdirectory `io_scene_lwo`.
 
@@ -32,7 +31,9 @@ Choose File > Import > LightWave Object (.lwo), or drag a file into the 3D View.
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
 
-LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it. If one is missing, it asks for another folder to search.
+LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it.
+
+If some images aren't found, the import goes on without them and shows a warning. Their surfaces are pink in the rendered view until the images are found. Use File > External Data > Find Missing Files to look for them in another folder. This is part of Blender, and also looks in the folders below it.
 
 ## What is imported
 
