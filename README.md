@@ -41,7 +41,7 @@ If some images aren't found, the import goes on without them and shows a warning
 * Polygons, including keyhole NGONs. Polygons with more than 4 points are split into triangles
 * UV maps, vertex colors, weight maps, morphs, edge weights and vertex normals
 * Subpatches and skelegons
-* Materials, as a Principled BSDF with the color of the surface, and the images that are used for it
+* Materials, as a Principled BSDF with the color of the surface, and the images that are used for it. LWO3 files also have roughness, metallic, specular and luminosity
 
 ### Images
 
@@ -62,12 +62,16 @@ LWO3 files import in the same way as the older formats. The difference is in the
 
 * The color is taken from the material node that is connected to the surface
 * Color images that are connected to a Standard, Principled BSDF or Dielectric material are used, as above
-* For any other type of material only the color is used
+* The roughness, metallic, specular and luminosity of a Principled BSDF are used, and the images that are connected to them. A Dielectric only has the roughness
+* A normal map that is connected to the material, or to the surface, is used with its strength
+* For any other type of material only the color and the normal map are used
+
+LWO2 files can have nodes as well. Images that are connected to the color or the normal of the surface are used.
 
 ## Not supported (yet)
 
 * LightWave Scene files, LWS
-* Roughness, metallic, transparency and normal maps, and images for anything other than the color. The parser reads these, but they aren't used in the Blender material
+* Transparency and bump maps, and the glossiness, reflection and other values of the older materials. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
 ## LWO parser

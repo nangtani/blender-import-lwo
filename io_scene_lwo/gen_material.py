@@ -16,7 +16,9 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
+import copy
 import os
+import re
 
 import bpy
 from mathutils import Euler, Matrix
@@ -101,14 +103,44 @@ BLEND_TYPES = {
     7: "ADD",
 }
 
+# The channels with images that are used: the input of Blender's Principled BSDF,
+# and if the image has colors. The others have values, which aren't converted.
+CHANNELS = {
+    "COLR": ("Base Color", True),
+    "Metallic": ("Metallic", False),
+    "Roughness": ("Roughness", False),
+    "NORM": ("Normal", False),
+}
+# These have another meaning in LightWave's older materials.
+PRINCIPLED_CHANNELS = {
+    "SPEC": ("Specular IOR Level", False),
+    "Luminous Color": ("Emission Color", True),
+    "LUMI": ("Emission Strength", False),
+}
+
+# The color of a normal map where it doesn't change the normal.
+FLAT_NORMAL: tuple[float, ...] = (0.5, 0.5, 1.0, 1.0)
+
+# The inputs of the Surface node in LWO2 files.
+SURFACE_INPUTS = {"Color": "COLR", "Normal": "NORM"}
+
 
 class _layer:
-    """An image on the color of a surface, the same for all LWO formats."""
+    """An image on a channel of a surface, the same for all LWO formats."""
 
     def __init__(self, texture):
         self.image = texture.image
         self.wrap = texture.wrap[0] if texture.wrap else 1
         self.opacity = 1.0 if texture.opac is None else texture.opac
+        # These are only for images that are in a node.
+        settings = getattr(texture, "settings", None) or {}
+        self.output = getattr(texture, "output", None)
+        self.background = settings.get("IBGC")
+        self.strength = settings.get("IBMP", (1.0,))[0]
+        self.inverted = any(settings.get(k) for k in ("IINX", "IINY", "IINZ"))
+        # The normal of an Image node is made from its bumps, only a NormalMap
+        # node has an image with normals.
+        self.has_normals = not settings or "IINX" in settings
         if isinstance(texture, _surf_texture_5):
             flags = texture.flags or 0
             self.projection = PROJECTION_NAMES.get(texture.name or "")
@@ -132,13 +164,20 @@ class _layer:
             self.rotation = position.rota[:3]
 
 
-def get_color_layers(surf):
-    """Return the images on the color of a surface, the lowest one first."""
+def get_channels(surf):
+    """Return the channels of a surface that are connected to the shader."""
+    if getattr(surf, "material", None) == "Principled BSDF":
+        return CHANNELS | PRINCIPLED_CHANNELS
+    return CHANNELS
+
+
+def get_layers(surf, channel):
+    """Return the images on a channel of a surface, the lowest one first."""
     textures = [
         texture
         for textures in surf.textures.values()
         for texture in textures
-        if texture.channel == "COLR"
+        if texture.channel == channel
         and texture.image is not None
         and getattr(texture, "enab", True)
     ]
@@ -148,32 +187,73 @@ def get_color_layers(surf):
 
 def is_projected(surf):
     """Return whether an image is placed on the object, without a UV map."""
-    return any(layer.projection in PROJECTIONS for layer in get_color_layers(surf))
+    return any(
+        layer.projection in PROJECTIONS
+        for channel in get_channels(surf)
+        for layer in get_layers(surf, channel)
+    )
+
+
+def use_node_images(lwo, images):
+    """Use the images of the nodes that are connected to a surface in LWO2 files.
+
+    In LWO3 files lwo_strut has already added them to the textures. A node is
+    used instead of the textures of the same channel. images has the path that
+    was found for each clip.
+    """
+    for surf in lwo.surfs.values():
+        nodes = getattr(surf, "nodes", None)
+        if nodes is None or hasattr(surf, "material"):
+            continue
+        if nodes.root and nodes.root.disabled:
+            continue
+        for link in nodes.connections:
+            channel = SURFACE_INPUTS.get(link.inputname)
+            node = nodes.find(link.inputnodename)
+            if "Surface" != link.name or not channel or not (node and node.image):
+                continue
+            texture = copy.copy(node.image)
+            texture.channel = channel
+            texture.output = link.inputoutputname
+            texture.image = images.get(texture.clipid)
+            surf.textures[channel] = [texture]
 
 
 def use_stored_paths(lwo):
     """Give images that aren't found the path in the file, and return their names."""
     names = set()
     for surf in lwo.surfs.values():
+        channels = get_channels(surf)
         for textures in surf.textures.values():
             for texture in textures:
                 path = lwo.clips.get(texture.clipid)
-                if "COLR" == texture.channel and texture.image is None and path:
+                if texture.channel in channels and texture.image is None and path:
                     texture.image = path.replace("\\", "/")
                     names.add(os.path.basename(texture.image))
     return sorted(names)
 
 
-def load_image(image_path):
+def load_image(image_path, has_colors=True):
+    """Return the image at a path, it is only loaded once.
+
+    One that is used for both colors and values is loaded for each of them, as
+    the color space is a setting of the image.
+    """
     basename = os.path.basename(image_path)
-    image = bpy.data.images.get(basename)
-    if image is None and os.path.isfile(image_path):
+    for image in bpy.data.images:
+        # Blender adds a number to a name that is already used.
+        if basename in (image.name, re.sub(r"\.\d{3}$", "", image.name)):
+            if image.colorspace_settings.is_data != has_colors:
+                return image
+    if os.path.isfile(image_path):
         image = bpy.data.images.load(image_path)
-    elif image is None:
+    else:
         # Blender can look for it later, with Find Missing Files.
         image = bpy.data.images.new(basename, 1, 1)
         image.source = "FILE"
         image.filepath = image_path
+    if not has_colors:
+        image.colorspace_settings.name = "Non-Color"
     return image
 
 
@@ -232,6 +312,19 @@ def add_layer(tree, layer, image, below, color, has_pivot):
         tree.links.new(uv_map.outputs["UV"], texture.inputs["Vector"])
     output = texture.outputs["Color"]
 
+    if layer.output == "Alpha":
+        output = texture.outputs["Alpha"]
+    elif layer.output in ("Red", "Green", "Blue"):
+        separate = tree.nodes.new("ShaderNodeSeparateColor")
+        tree.links.new(output, separate.inputs["Color"])
+        output = separate.outputs[layer.output]
+        row.append(separate)
+    elif layer.output == "Luma":
+        luma = tree.nodes.new("ShaderNodeRGBToBW")
+        tree.links.new(output, luma.inputs["Color"])
+        output = luma.outputs["Val"]
+        row.append(luma)
+
     if layer.negative:
         invert = tree.nodes.new("ShaderNodeInvert")
         tree.links.new(output, invert.inputs["Color"])
@@ -263,13 +356,29 @@ def add_layer(tree, layer, image, below, color, has_pivot):
     return output, row
 
 
-def add_color_images(tree, surf, socket, has_pivot):
-    """Connect the images on the color of a surface to the shader."""
+def add_normal_map(tree, layer, output):
+    """Add the node that turns the color of an image into a normal."""
+    normal_map = tree.nodes.new("ShaderNodeNormalMap")
+    normal_map.inputs["Strength"].default_value = layer.strength
+    if layer.projection == UV_PROJECTION:
+        normal_map.uv_map = layer.uvname
+    tree.links.new(output, normal_map.inputs["Color"])
+    return normal_map
+
+
+def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
+    """Connect the images on a channel of a surface to an input of the shader.
+
+    Return a list with the nodes of each image, the lowest one first.
+    """
     output = None
     rows = []
-    for layer in get_color_layers(surf):
-        image = load_image(layer.image)
+    top = None
+    for layer in get_layers(surf, channel):
+        image = load_image(layer.image, has_colors)
         supported = layer.projection in PROJECTIONS or layer.projection == UV_PROJECTION
+        if channel == "NORM":
+            supported = supported and layer.has_normals
         # Blender can't open some formats, those would make the surface pink. So do
         # missing images, but they are connected for when they are found.
         broken = os.path.isfile(layer.image) and not image.size[0]
@@ -277,17 +386,39 @@ def add_color_images(tree, surf, socket, has_pivot):
             print(f"WARNING: {surf.name}: {image.name} is not connected")
             tree.nodes.new("ShaderNodeTexImage").image = image
             continue
-        color = socket.default_value
+        if channel == "NORM":
+            color = FLAT_NORMAL
+            if layer.inverted:
+                print(f"WARNING: {surf.name}: {image.name} is not inverted")
+        elif layer.background:
+            color = (*layer.background, 1.0)
+        elif socket.type == "VALUE":
+            color = (*[socket.default_value] * 3, 1.0)
+        else:
+            color = socket.default_value
         output, row = add_layer(tree, layer, image, output, color, has_pivot)
         rows.append(row)
-    if output is not None:
+        top = layer
+    if top is not None:
+        if channel == "NORM":
+            normal_map = add_normal_map(tree, top, output)
+            output = normal_map.outputs["Normal"]
+            rows[-1].append(normal_map)
         tree.links.new(output, socket)
+    return rows
 
-    # The nodes are all at the same place otherwise.
-    x, y = socket.node.location
-    for i, row in enumerate(rows):
-        for j, node in enumerate(reversed(row)):
-            node.location = (x - 300 * (j + 1), y - 350 * (len(rows) - 1 - i))
+
+def set_values(surf, shader):
+    """Set the values that LightWave's physically based materials have."""
+    values = {"Roughness": surf.roughness, "Metallic": surf.metallic}
+    if surf.material == "Principled BSDF":
+        values["Specular IOR Level"] = surf.spec
+        values["Emission Strength"] = surf.lumi
+        if surf.lumi_colr is not None:
+            values["Emission Color"] = (*surf.lumi_colr, 1.0)
+    for name, value in values.items():
+        if value is not None:
+            shader.inputs[name].default_value = value
 
 
 def lwo2cycles(surf_data, has_pivot=False):
@@ -297,13 +428,26 @@ def lwo2cycles(surf_data, has_pivot=False):
     m.smooth = surf_data.smooth
     m.mat = bpy.data.materials.new(mat_name)
     m.mat.use_nodes = True
-    nodes = m.mat.node_tree.nodes
+    tree = m.mat.node_tree
 
     color = (surf_data.colr[0], surf_data.colr[1], surf_data.colr[2], surf_data.diff)
     # Node names are translated when Blender runs in another language, types are not.
-    d = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+    d = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     d.inputs[0].default_value = color
+    if hasattr(surf_data, "roughness"):  # Only in LWO3 files
+        set_values(surf_data, d)
 
-    add_color_images(m.mat.node_tree, surf_data, d.inputs[0], has_pivot)
+    rows = []
+    for channel, (name, has_colors) in get_channels(surf_data).items():
+        socket = d.inputs[name]
+        rows += reversed(
+            add_channel_images(tree, surf_data, channel, socket, has_colors, has_pivot)
+        )
+
+    # The nodes are all at the same place otherwise.
+    x, y = d.location
+    for i, row in enumerate(rows):
+        for j, node in enumerate(reversed(row)):
+            node.location = (x - 300 * (j + 1), y - 350 * i)
 
     return m

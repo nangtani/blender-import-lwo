@@ -52,7 +52,7 @@ from bpy.types import Operator
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from .construct_mesh import build_objects
-from .gen_material import use_stored_paths
+from .gen_material import use_node_images, use_stored_paths
 from .lwo_strut.lwoExceptions import lwoUnsupportedFileException
 from .lwo_strut.lwoObject import lwoObject
 
@@ -152,6 +152,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
             lwo.read(ch)
             lwo.resolve_clips()
             lwo.validate_lwo()
+            use_node_images(lwo, ch.images)
             # A script can set cancel_search to leave missing images out.
             missing = [] if cancel_search else use_stored_paths(lwo)
             build_objects(lwo, ch)
