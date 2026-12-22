@@ -50,14 +50,18 @@ from bpy_extras.io_utils import ImportHelper
 from bpy.types import Operator
 from bpy.props import StringProperty, BoolProperty
 
-from .lwoObject import lwoObject, lwoNoImageFoundException, lwoUnsupportedFileException
+from .lwo_strut.lwoObject import lwoObject
+from .lwo_strut.lwoExceptions import (
+    lwoNoImageFoundException,
+    lwoUnsupportedFileException,
+)
 from .construct_mesh import build_objects
 
 bl_info = {
     "name": "Import LightWave Objects",
     "author": "Dave Keeshan, Ken Nign (Ken9) and Gert De Roost",
     "version": (1, 4, 8),
-    "blender": (2, 81, 0),
+    "blender": (4, 2, 0),
     "location": "File > Import > LightWave Object (.lwo)",
     "description": "Imports a LWO file including any UV, Morph and Color maps. "
     "Can convert Skelegons to an Armature.",
@@ -180,7 +184,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
 
     file_handler = {
         "extensions": [".lwo", ".lwo2"],
-    "blender": (2, 81, 0),
+    "blender": (4, 2, 0),
     }
 
     bpy.types.Scene.ch = None
@@ -233,6 +237,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
                 bpy.ops.wm.messagebox(
                     "INVOKE_DEFAULT", message=str(err)
                 )  # gui: no cover
+                return {"CANCELLED"}
         except Exception as err:
             self.report({"ERROR"}, f"Browser operation failed: {err}")
             return {"CANCELLED"}

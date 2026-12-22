@@ -57,19 +57,11 @@ def import_mesh(path):
 
 
 def corner_normals(mesh):
-    # Blender 4.1 removed calc_normals_split. corner_normals is older than that,
-    # but is empty until the normals are calculated.
-    if hasattr(mesh, "calc_normals_split"):
-        mesh.calc_normals_split()
-        return [loop.normal.copy() for loop in mesh.loops]
     return [n.vector.copy() for n in mesh.corner_normals]
 
 
 def edge_creases(mesh):
-    if "crease" in bpy.types.MeshEdge.bl_rna.properties:
-        values = [e.crease for e in mesh.edges]
-    else:
-        values = [c.value for c in mesh.edge_creases.data]
+    values = [c.value for c in mesh.edge_creases.data]
     return {tuple(sorted(e.vertices)): v for e, v in zip(mesh.edges, values)}
 
 

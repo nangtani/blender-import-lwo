@@ -12,12 +12,12 @@ It reads a lightwave object file, LWO, and converts it into a mesh with material
 
 This design was forked from the blender-addons repo before it was removed from that [repo](https://github.com/nangtani/blender-addons/commit/31608d8ee37bd753573a10482a2514787b80f923).
 
-* Support LWO and LWO2 format
+* Support LWO, LWO2 and LWO3 format
 * Support for cycles
 * GUI navigation for missing images directory
 * NGON support for keyhole NGONs
 * Principled BSDF support
-* LWO parsing is wholly in its own module, no blender elements, it can be used in other non blender projects.
+* LWO parsing is wholly in its own module, [lwo_strut](https://github.com/nangtani/lwo_strut), no blender elements, it can be used in other non blender projects.
 * Regressable tests with checked in LWO examples
 
 ## blender-addon-tester 
@@ -26,17 +26,22 @@ Tests exist for this addon. Tests are written in `pytest` and are enabled using 
 
 This allows testing to be completed on multiple versions of blender, including the nightly builds.  This flags any changes to the Blender Addon API that breaks the addon closer to when it happens.
 
-Tests run on Blender 3.3, 3.6, 4.3, 4.4, 4.5 and 5.0 through 5.3.
+Blender 4.2 is the oldest supported version. Tests run on Blender 4.2, 4.5, 5.2 and 5.3.
 
 To run tests locally:
 
-    `pip install blender-addon-tester`
-    `python scripts\test_addon.py io_scene_lwo 3.6`
+    `pip install "blender-addon-tester>=0.12.2"`
+    `python scripts\test_addon.py io_scene_lwo 4.5`
 
 ## Not supported (yet)
 
 * Lightwave Scene files, LWS
-* LWO3
+
+## LWO parser
+
+`io_scene_lwo/lwo_strut` is an unmodified copy of [lwo_strut](https://github.com/nangtani/lwo_strut), the commit it was copied from is in the file `COMMIT`. Make changes to the parser in that repo, then copy it from a clone with:
+
+    `make lwo_strut LWO_STRUT=../lwo_strut`
 
 ## Questions or Issues
 

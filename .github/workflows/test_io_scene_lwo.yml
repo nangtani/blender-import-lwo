@@ -15,7 +15,7 @@ jobs:
       max-parallel: 4
       fail-fast: false
       matrix:
-        blender-version: ["5.3", "5.2", "5.1", "5.0", "4.5", "4.4", "4.3", "3.6", "3.3"]
+        blender-version: ["5.3", "5.2", "4.5", "4.2"]
         #os: [ubuntu-latest, windows-latest, macos-latest]
         os: [ubuntu-latest, windows-latest]
     env:
@@ -38,7 +38,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ${{ env.BLENDER_CACHE }}
-        key: ${{ matrix.os }}-blender-${{ matrix.blender-version }}
+        key: ${{ matrix.os }}-blender-${{ matrix.blender-version }}-${{ hashFiles('blender_requirements.txt') }}
 #     - name: Setup Environment
 #       run: |
 #         # This testing script will make use of BLENDER_VERSION and BLENDER_CACHE

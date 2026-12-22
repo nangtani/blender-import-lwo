@@ -1,0 +1,174 @@
+from .lwoBase import LWOBase, _lwo_base, _names, _obj_layer, _obj_surf
+from .lwoChunk import LWOBlock
+from .lwoFields import SURF1_FIELDS, TEXTURE1_FIELDS, set_field
+
+
+class _surf_texture_5(_lwo_base):
+    __slots__ = ("id", "image", "X", "Y", "Z")
+    flags: int
+    DETAILS = ("channel", "name", "path", *_names(TEXTURE1_FIELDS), "raw")
+
+    def __init__(self):
+        self.clear_details()
+        self.clipid = id(self)
+        self.rev = 5
+        self.image = None
+        self.X = False
+        self.Y = False
+        self.Z = False
+        self.channel = None  # COLR, DIFF, SPEC, REFL, TRAN, BUMP or LUMI
+        self.name = None  # The type of texture, "Planar Image Map" etc.
+        self.path = None
+        self.envelopes = {}
+        self.raw = []
+
+
+class LWO1(LWOBase):
+    """Read version 1 file, LW < 6."""
+
+    # The block that starts a texture, and the channel that it is for.
+    CHANNELS = {
+        b"CTEX": "COLR",
+        b"DTEX": "DIFF",
+        b"STEX": "SPEC",
+        b"RTEX": "REFL",
+        b"TTEX": "TRAN",
+        b"BTEX": "BUMP",
+        b"LTEX": "LUMI",
+    }
+    # These are whole numbers, where 256 is 100%.
+    PERCENTAGES = {
+        b"DIFF": "diff",
+        b"LUMI": "lumi",
+        b"SPEC": "spec",
+        b"REFL": "refl",
+        b"TRAN": "tran",
+        b"GLOS": "glos",
+    }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.file_types = [b"LWOB", b"LWLO"]
+
+    def read_layr(self):
+        """Read the object's layer data."""
+        # XXX: Need to check what these two exactly mean for a LWOB/LWLO file.
+        new_layr = _obj_layer()
+        new_layr.index, new_layr.flags = self.unpack(">HH")
+
+        self.info("Reading Object Layer")
+        layr_name = self.read_lwostring()
+
+        if len(layr_name) > 1 and layr_name != "noname":
+            new_layr.name = layr_name
+        else:
+            new_layr.name = f"Layer {new_layr.index}"
+
+        self.layers.append(new_layr)
+
+    def read_pols(self):
+        """
+        Read the polygons, each one is just a list of point indexes.
+        But it also includes the surface index.
+        """
+        self.info(f"    Reading Layer ({self.layers[-1].name}) Polygons")
+        old_pols_count = len(self.layers[-1].pols)
+        poly = 0
+
+        while self.offset < len(self.bytes):
+            (pnts_count,) = self.unpack(">H")
+            all_face_pnts = []
+            for _ in range(pnts_count):
+                (face_pnt,) = self.unpack(">H")
+                all_face_pnts.append(face_pnt)
+            all_face_pnts.reverse()
+
+            self.layers[-1].pols.append(all_face_pnts)
+            (sid,) = self.unpack(">h")
+            sid = abs(sid) - 1
+            if sid not in self.layers[-1].surf_tags:
+                self.layers[-1].surf_tags[sid] = []
+            self.layers[-1].surf_tags[sid].append(poly)
+            poly += 1
+
+        return len(self.layers[-1].pols) - old_pols_count
+
+    def read_surf(self):
+        """Read the object's surface data."""
+        if len(self.surfs) == 0:
+            self.info("Reading Object Surfaces 5")
+
+        surf = _obj_surf()
+        name = self.read_lwostring()
+        if len(name) != 0:
+            surf.name = name
+
+        texture = None
+        for b in LWOBlock(b"SURF", self.bytes[self.offset :]):
+            surf.raw.append(b)
+            if b"COLR" == b.name:
+                color = b.unpack(">BBBB")
+                surf.colr = [color[0] / 255.0, color[1] / 255.0, color[2] / 255.0]
+            elif b.name in self.PERCENTAGES:
+                value = b.unpack(">h")[0] / 256.0  # Yes, 256 not 255.
+                setattr(surf, self.PERCENTAGES[b.name], value)
+            elif b"RIND" == b.name:
+                (surf.rind,) = b.unpack(">f")
+            elif b"SMAN" == b.name:
+                (surf.angle,) = b.unpack(">f")
+                surf.smooth = surf.angle > 0.0
+            elif b.name in self.CHANNELS:
+                texture = _surf_texture_5()
+                texture.channel = self.CHANNELS[b.name]
+                texture.name = b.string
+                texture.raw.append(b)
+                surf.texture_blocks.append(texture)
+            elif b"TIMG" == b.name:
+                self.read_image(surf, texture, b)
+            elif texture is not None and b.name in TEXTURE1_FIELDS:
+                texture.raw.append(b)
+                set_field(texture, b.name, b.data, TEXTURE1_FIELDS)
+                if b"TFLG" == b.name:
+                    texture.X = bool(texture.flags & 1)
+                    texture.Y = 2 == texture.flags & 3
+                    texture.Z = 4 == texture.flags & 7
+            elif not set_field(surf, b.name, b.data, SURF1_FIELDS):
+                self.debug(f"Surface Block kept as raw data: {b.name}")
+
+        self.surfs[surf.name] = surf
+
+    def read_image(self, surf, texture, b):
+        """Read the image of a texture, those without one aren't in textures."""
+        if texture is None:
+            texture = _surf_texture_5()
+            surf.texture_blocks.append(texture)
+        texture.raw.append(b)
+        path = b.string
+        if path == "(none)":
+            return
+        texture.path = path
+        self.clips[texture.clipid] = path
+        surf.textures[texture.clipid] = [texture]
+
+    def mapping_tags(self):
+        if b"SRFS" == self.chunkname:
+            self.read_tags()
+        elif b"LAYR" == self.chunkname:
+            self.read_layr()
+        elif b"PNTS" == self.chunkname:
+            if len(self.layers) == 0:
+                # LWOB files have no LAYR chunk to set this up.
+                nlayer = _obj_layer()
+                nlayer.name = "Layer 1"
+                self.layers.append(nlayer)
+            self.read_pnts()
+        elif b"POLS" == self.chunkname:
+            self.last_pols_count = self.read_pols()
+        elif b"PCHS" == self.chunkname:
+            self.last_pols_count = self.read_pols()
+            self.layers[-1].has_subds = True
+        elif b"SURF" == self.chunkname:
+            self.read_surf()
+        else:
+            self.raw.append(LWOBlock(self.chunkname, self.bytes))
+            self.debug(f"Chunk kept as raw data: {self.chunkname}")

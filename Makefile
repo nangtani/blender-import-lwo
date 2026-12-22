@@ -1,4 +1,4 @@
-BLENDER_VERSION ?= 3.6
+BLENDER_VERSION ?= 4.5
 BLENDER_ADDON ?= io_scene_lwo
 
 default:
@@ -7,15 +7,21 @@ default:
 	python scripts/test_addon.py $(BLENDER_ADDON) $(BLENDER_VERSION)
 
 all:
-	python scripts/test_addon.py $(BLENDER_ADDON) 3.3
-	python scripts/test_addon.py $(BLENDER_ADDON) 3.6
-	python scripts/test_addon.py $(BLENDER_ADDON) 4.3
-	python scripts/test_addon.py $(BLENDER_ADDON) 4.4
+	python scripts/test_addon.py $(BLENDER_ADDON) 4.2
 	python scripts/test_addon.py $(BLENDER_ADDON) 4.5
-	python scripts/test_addon.py $(BLENDER_ADDON) 5.0
-	python scripts/test_addon.py $(BLENDER_ADDON) 5.1
 	python scripts/test_addon.py $(BLENDER_ADDON) 5.2
 	python scripts/test_addon.py $(BLENDER_ADDON) 5.3
+
+# Update the copy of the LWO parser, https://github.com/nangtani/lwo_strut, from
+# a clone of it. Make changes to the parser there, not in the copy.
+LWO_STRUT ?= ../lwo_strut
+.PHONY: lwo_strut
+lwo_strut:
+	test -f $(LWO_STRUT)/lwo_strut/lwoObject.py
+	rm -rf $(BLENDER_ADDON)/lwo_strut
+	mkdir $(BLENDER_ADDON)/lwo_strut
+	cp $(LWO_STRUT)/lwo_strut/*.py $(BLENDER_ADDON)/lwo_strut
+	git -C $(LWO_STRUT) describe --always --dirty --abbrev=40 --exclude '*' > $(BLENDER_ADDON)/lwo_strut/COMMIT
 
 # get:
 # # 	python3 scripts.old/get_blender.py 3.6.21
@@ -52,7 +58,7 @@ version = "${GIT_TAG}"' io_scene_lwo/blender_manifest.toml
 	sed -i '/\"version/c\
     "version": (${GIT_TAGX}),' io_scene_lwo/__init__.py
 	sed -i '/\"blender/c\
-    "blender": (2, 81, 0),' io_scene_lwo/__init__.py
+    "blender": (4, 2, 0),' io_scene_lwo/__init__.py
 	sed -i '/expect_version = (1/c\
     expect_version = (${GIT_TAGX})'  tests/basic/test_version.py
 	git add io_scene_lwo/blender_manifest.toml io_scene_lwo/__init__.py tests/basic/test_version.py
@@ -69,7 +75,7 @@ version = "${GIT_TAG}"' io_scene_lwo/blender_manifest.toml
 	sed -i '/\"version/c\
     "version": (${GIT_TAGX}),' io_scene_lwo/__init__.py
 	sed -i '/\"blender/c\
-    "blender": (2, 81, 0),' io_scene_lwo/__init__.py
+    "blender": (4, 2, 0),' io_scene_lwo/__init__.py
 	sed -i '/expect_version = (1/c\
     expect_version = (${GIT_TAGX})'  tests/basic/test_version.py
 # 	sed -i 'expect_version//c\

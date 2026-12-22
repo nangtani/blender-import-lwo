@@ -3,4 +3,4 @@ flake8
 requests
 bs4
 dmglib
-blender-addon-tester
+blender-addon-tester>=0.12.2
