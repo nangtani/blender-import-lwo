@@ -128,3 +128,33 @@ def test_missing_surface_gets_its_own_material(tmp_path, tag, name):
     assert len(mesh.polygons) == 6
     names = [mesh.materials[p.material_index].name for p in mesh.polygons]
     assert names == [name] * 3 + ["Default"] * 3
+
+
+def test_cut_short_file_keeps_what_is_there(tmp_path):
+    # The end is missing, from the middle of the surface of a polygon.
+    path = tmp_path / "cut_short.lwo"
+    write_lwo(path, CUBE_POINTS, CUBE_POLYGONS)
+    data = path.read_bytes()
+    path.write_bytes(data[: data.index(b"PTAG") + 26])
+
+    mesh = import_mesh(path)
+    assert len(mesh.vertices) == 8
+    assert len(mesh.polygons) == 6
+
+
+def test_lwob_curves_leave_the_polygons_alone(tmp_path):
+    # Curves aren't imported, but they use the points and surfaces of the mesh.
+    pnts = b"".join(struct.pack(">fff", *p) for p in CUBE_POINTS)
+    pols = b"".join(struct.pack(">5Hh", 4, *p, 1) for p in CUBE_POLYGONS)
+    body = chunk(b"SRFS", b"Body\0\0Line\0\0")
+    body += chunk(b"PNTS", pnts)
+    body += chunk(b"CRVS", struct.pack(">4HhH", 3, 0, 1, 3, 2, 0))
+    body += chunk(b"POLS", pols)
+    body += chunk(b"SURF", b"Body\0\0") + chunk(b"SURF", b"Line\0\0")
+    path = tmp_path / "curves.lwo"
+    path.write_bytes(chunk(b"FORM", b"LWOB" + body))
+
+    mesh = import_mesh(path)
+    assert len(mesh.polygons) == 6
+    names = [mesh.materials[p.material_index].name for p in mesh.polygons]
+    assert names == ["Body"] * 6

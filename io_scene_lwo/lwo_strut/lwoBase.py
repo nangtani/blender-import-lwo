@@ -620,8 +620,19 @@ class LWOBase:
             self.info(f"Importing LWO: {self.filename}")
             self.info(f"{self.file_type.decode('ascii')} Format")
 
-            for name, data in read_file_chunks(f, self.error):
+            cut_short = []
+
+            def on_cut_short(msg):
+                cut_short.append(msg)
+                self.error(msg)
+
+            for name, data in read_file_chunks(f, on_cut_short):
                 self.chunkname = name
                 self.bytes = data
                 self.offset = 0
-                self.mapping_tags()
+                try:
+                    self.mapping_tags()
+                except Exception:
+                    # The end of the last chunk is missing, keep what was read.
+                    if not cut_short:
+                        raise
