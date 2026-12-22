@@ -25,7 +25,7 @@ The rest of this repo is a project wrapped around the addon to enable testing, t
 
 ## Use
 
-Choose File > Import > LightWave Object (.lwo). These options are available:
+Choose File > Import > LightWave Object (.lwo), or drag a file into the 3D View. These options are available:
 
 * **Apply SubD Modifier:** adds a Subdivision Surface modifier to layers with subpatches
 * **Load Hidden Layers:** also imports the layers that are hidden in the file
