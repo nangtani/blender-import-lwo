@@ -85,6 +85,7 @@ def checkType(x):
         tuple,
         list,
         str,
+        bytes,
         Vector,
         Matrix,
         Euler,
