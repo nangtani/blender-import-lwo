@@ -18,8 +18,7 @@ It reads a LightWave object file, LWO, and converts it into a mesh with material
 Blender 4.2 or later is needed. For an older Blender use [release 1.4.8](https://github.com/nangtani/blender-import-lwo/releases/tag/v1.4.8) or earlier.
 
 1. Download `io_scene_lwo.zip` from the [releases](https://github.com/nangtani/blender-import-lwo/releases) page. Don't unzip it.
-2. If you have version 1.4.8 or earlier installed, remove it first. The addon has a new id, so Blender doesn't replace the old one.
-3. In Blender open Edit > Preferences > Add-ons, and choose Install from Disk in the menu at the top right.
+2. In Blender open Edit > Preferences > Add-ons, and choose Install from Disk in the menu at the top right.
 
 The rest of this repo is a project wrapped around the addon to enable testing, the addon itself is the subdirectory `io_scene_lwo`.
 
@@ -32,7 +31,9 @@ Choose File > Import > LightWave Object (.lwo), or drag a file into the 3D View.
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
 
-LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it. If one is missing, it asks for another folder to search.
+LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it.
+
+If some images aren't found, the import goes on without them and shows a warning. Their surfaces are pink in the rendered view until the images are found. Use File > External Data > Find Missing Files to look for them in another folder. This is part of Blender, and also looks in the folders below it.
 
 ## What is imported
 
@@ -40,23 +41,33 @@ LWO files store the path that each image had on the computer the file was saved 
 * Polygons, including keyhole NGONs. Polygons with more than 4 points are split into triangles
 * UV maps, vertex colors, weight maps, morphs, edge weights and vertex normals
 * Subpatches and skelegons
-* Materials, as a Principled BSDF with the color of the surface
+* Materials, as a Principled BSDF with the color of the surface, and the images that are used for it
 
-Images that are used for the color of a surface are loaded, and added to the material as an Image Texture node. The node isn't connected yet, so connect it to Base Color yourself.
+### Images
+
+Images on the color of a surface are connected to Base Color. They are placed with their UV map, or with the planar, cylindrical, spherical or cubic projection that is set in LightWave. If there is more than one image they are mixed, with the opacity of each one.
+
+Some things can look different from LightWave:
+
+* The number of times that an image wraps around a cylinder or sphere isn't used, it always wraps once
+* Cubic projections can be turned on the top and bottom of an object
+* Projections use the pivot of a layer as their origin
+* The seam of cylindrical and spherical projections can be at another side
+
+Front projections, and images that Blender can't open, are added to the material but not connected.
 
 ### LWO3
 
 LWO3 files import in the same way as the older formats. The difference is in the surfaces, which LightWave 2018 and later store as a network of nodes:
 
 * The color is taken from the material node that is connected to the surface
-* Color images that are connected to a Standard, Principled BSDF or Dielectric material are added, as above
+* Color images that are connected to a Standard, Principled BSDF or Dielectric material are used, as above
 * For any other type of material only the color is used
 
 ## Not supported (yet)
 
 * LightWave Scene files, LWS
-* Connecting the images in a material
-* Roughness, metallic, transparency and normal maps. The parser reads these, but they aren't used in the Blender material
+* Roughness, metallic, transparency and normal maps, and images for anything other than the color. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
 ## LWO parser

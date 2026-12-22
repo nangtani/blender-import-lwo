@@ -1,4 +1,3 @@
-import pytest
 from lwo_helper import load_lwo
 
 
@@ -36,17 +35,5 @@ def test_load_lwo3():
 
 
 def test_load_lwo4():
-    infile = "tests/lwo_interceptor/src/LWO2/Federation - Interceptor/objects/interceptor_nacell_L.lwo"
-    with pytest.raises(RuntimeError, match="lwoNoImageFoundException"):
-        load_lwo(infile)
-
-
-def test_load_lwo5():
-    infile = "tests/lwo_interceptor/src/LWO2/Federation - Interceptor/objects/interceptor_nacell_L.lwo"
-    with pytest.raises(RuntimeError, match="lwoNoImageFoundException"):
-        load_lwo(infile, search_paths=[])
-
-
-def test_load_lwo6():
     infile = "tests/lwo_interceptor/src/LWO2/Federation - Interceptor/objects/interceptor_nacell_L.lwo"
     load_lwo(infile, cancel_search=True)

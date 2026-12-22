@@ -45,7 +45,6 @@
 # 1.2 Added Absolute Morph and CC Edge Weight support.
 #     Made edge creation safer.
 # 1.0 First Release
-import os
 
 import bpy
 from bpy.props import BoolProperty, StringProperty
@@ -53,10 +52,8 @@ from bpy.types import Operator
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from .construct_mesh import build_objects
-from .lwo_strut.lwoExceptions import (
-    lwoNoImageFoundException,
-    lwoUnsupportedFileException,
-)
+from .gen_material import use_stored_paths
+from .lwo_strut.lwoExceptions import lwoUnsupportedFileException
 from .lwo_strut.lwoObject import lwoObject
 
 bl_info = {
@@ -102,78 +99,6 @@ class _choices:
         self.recursive = True
 
 
-class WM_OT_messagebox(Operator):
-    bl_idname = "wm.messagebox"
-    bl_label = ""
-
-    message: bpy.props.StringProperty(
-        name="message",
-        description="message",
-        default="",
-    )
-    ob: bpy.props.BoolProperty(
-        name="ob",
-        description="ob",
-        default=False,
-    )
-
-    def invoke(self, context, event):  # gui: no cover
-        return context.window_manager.invoke_props_dialog(self, width=400)
-
-    def execute(self, context):  # gui: no cover
-        self.report({"INFO"}, self.message)
-        if self.ob:
-            bpy.ops.wm.lwo_open_browser("INVOKE_DEFAULT")
-        return {"FINISHED"}
-
-    def draw(self, context):  # gui: no cover
-        self.layout.label(text=self.message)
-        self.layout.label(text="")
-
-
-class WM_OT_lwo_file_browser(Operator):
-    bl_idname = "wm.lwo_open_browser"
-    bl_label = "Select Image Search Path"
-    bl_options = {"REGISTER", "UNDO"}
-
-    directory: StringProperty(subtype="DIR_PATH")
-    recursive: BoolProperty(
-        name="Recursive Search",
-        description="Uncheck to disable recursive search",
-        default=True,
-    )
-    cancel_search: BoolProperty(
-        name="Cancel Search",
-        description="If no further images are to be found",
-        default=False,
-    )
-
-    def invoke(self, context, event):  # gui: no cover
-        wm = context.window_manager
-        wm.fileselect_add(self)
-        return {"RUNNING_MODAL"}
-
-    def execute(self, context):  # gui: no cover
-        lwo = bpy.types.Scene.lwo
-        ch = bpy.types.Scene.ch
-
-        ch.search_paths.append(self.directory)
-        ch.cancel_search = self.cancel_search
-        ch.recursive = self.recursive
-        try:
-            lwo.resolve_clips()
-            lwo.validate_lwo()
-            build_objects(lwo, ch)
-        except lwoNoImageFoundException as err:
-            bpy.ops.wm.messagebox("INVOKE_DEFAULT", message=str(err), ob=True)
-        except Exception as err:
-            self.report({"ERROR"}, f"Browser operation failed: {err}")
-            return {"CANCELLED"}
-
-        del lwo
-        return {"FINISHED"}
-
-
 class IMPORT_OT_lwo(Operator, ImportHelper):
     """Import LWO Operator"""
 
@@ -182,9 +107,6 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
     bl_description = "Import a LightWave Object file"
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default="*.lwo;*.lwo2", options={"HIDDEN"})
-
-    bpy.types.Scene.ch = None
-    bpy.types.Scene.lwo = None
 
     ADD_SUBD_MOD: BoolProperty(
         name="Apply SubD Modifier",
@@ -208,17 +130,8 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
     )
 
     def invoke(self, context, event):  # gui: no cover
-        wm = context.window_manager
-        # The path is known if the file was dropped into Blender. Only the options
-        # are left to ask for then.
-        if self.properties.is_property_set("filepath"):
-            return wm.invoke_props_dialog(
-                self,
-                title=os.path.basename(self.filepath),
-                confirm_text="Import LWO",
-            )
-        wm.fileselect_add(self)
-        return {"RUNNING_MODAL"}
+        # This only asks for the options if the file was dropped into Blender.
+        return self.invoke_popup(context, confirm_text="Import LWO")
 
     def execute(self, context):
 
@@ -229,62 +142,37 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         ch.use_existing_materials = self.USE_EXISTING_MATERIALS
         ch.images = {}
 
-        lwo = lwoObject(self.filepath)
-        bpy.types.Scene.lwo = lwo
-
+        # LightWave stores the path that an image had on the computer that the file
+        # was saved on, so it's common that some can't be found. The import goes
+        # on without them.
+        cancel_search = ch.cancel_search
+        ch.cancel_search = True
         try:
+            lwo = lwoObject(self.filepath)
             lwo.read(ch)
-        except lwoUnsupportedFileException as err:
-            if bpy.app.background:
-                raise err
-            else:
-                bpy.ops.wm.messagebox(
-                    "INVOKE_DEFAULT", message=str(err)
-                )  # gui: no cover
-                return {"CANCELLED"}
-        except Exception as err:
-            self.report({"ERROR"}, f"Browser operation failed: {err}")
-            return {"CANCELLED"}
-
-        # Image handling in Lightwave files presents a portability challenge.
-        # Lightwave images are typically stored with explicit filenames, making
-        # it difficult to move projects between different systems or directories
-        # without breaking image links.  This plugin addresses this issue by:
-        #
-        # - When an image file reference is encountered but the image is missing:
-        #   A Blender file browser dialog will open, prompting the user to select
-        #   a directory to search for missing images.
-        #
-        # - Directory Search and Multiple Prompts:
-        #   If images are found in the selected directory, the import continues.
-        #   If not all missing images are resolved after the first directory selection,
-        #   the dialog will re-open, allowing the user to select another directory.
-        #   This process repeats until either:
-        #     a) All missing images are located across the selected directories.
-        #     b) The user cancels the dialog.
-        #
-        # - Import Completion:
-        #   The import process will complete even if not all images are found. In cases
-        #   where images remain unresolved after directory searching or if the dialog
-        #   is cancelled, the import will still finish, but without the missing image
-        #   textures being loaded.
-        try:
             lwo.resolve_clips()
             lwo.validate_lwo()
+            # A script can set cancel_search to leave missing images out.
+            missing = [] if cancel_search else use_stored_paths(lwo)
             build_objects(lwo, ch)
-        except lwoNoImageFoundException as err:
-            if bpy.app.background:
-                raise err
-            else:
-                bpy.ops.wm.messagebox(
-                    "INVOKE_DEFAULT", message=str(err), ob=True
-                )  # gui: no cover
-        except Exception as err:
-            self.report({"ERROR"}, f"Browser operation failed: {err}")
+        except lwoUnsupportedFileException as err:
+            self.report({"ERROR"}, str(err))
             return {"CANCELLED"}
+        except Exception as err:
+            self.report({"ERROR"}, f"Import failed: {err}")
+            return {"CANCELLED"}
+        finally:
+            ch.cancel_search = cancel_search
 
-        del lwo
-        # With the data gathered, build the object(s).
+        if missing:
+            names = ", ".join(missing[:3])
+            if len(missing) > 3:
+                names += f" and {len(missing) - 3} more"
+            self.report(
+                {"WARNING"},
+                f"Images not found: {names}. Use File > External Data > "
+                "Find Missing Files to look for them in another folder",
+            )
         return {"FINISHED"}
 
     def menu_func(self, context):  # gui: no cover
@@ -304,33 +192,9 @@ class IO_FH_lwo(bpy.types.FileHandler):
         return poll_file_object_drop(context)
 
 
-# Panel
-class IMPORT_PT_Debug(bpy.types.Panel):
-    bl_idname = "IMPORT_PT_Debug"
-
-    # region = "UI"
-    region = "WINDOW"
-    # region = "TOOLS"
-    space = "PROPERTIES"
-
-    bl_label = "DEBUG"
-    bl_space_type = space
-    bl_region_type = region
-    bl_category = "Tools"
-
-    def draw(self, context):  # gui: no cover
-        layout = self.layout
-
-        col = layout.column(align=True)
-        col.operator("import_scene.lwo", text="Import LWO")
-        col.operator("wm.lwo_open_browser", text="File Browser")
-
-
 classes = (
     IMPORT_OT_lwo,
     IO_FH_lwo,
-    WM_OT_lwo_file_browser,
-    WM_OT_messagebox,
 )
 
 
