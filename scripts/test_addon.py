@@ -1,8 +1,10 @@
 import os
+import platform
 import sys
 
 try:
     import blender_addon_tester as BAT
+    from blender_addon_tester import get_blender
 except Exception as e:
     print(e)
     sys.exit(1)
@@ -26,8 +28,26 @@ def restore_requirements():
                 f.write(text)
 
 
+def avoid_windows_arm64():
+    """Download the x64 Blender on x64 Windows.
+
+    blender-addon-tester takes the first archive named "windows", which is the
+    arm64 one for releases that ship both.
+    """
+    if platform.machine().lower() not in ("amd64", "x86_64"):
+        return
+    original = get_blender.getSuffix
+
+    def get_suffix(*args, **kwargs):
+        link, nightly = original(*args, **kwargs)
+        return link.replace("windows-arm64", "windows-x64"), nightly
+
+    get_blender.getSuffix = get_suffix
+
+
 def main():
     restore_requirements()
+    avoid_windows_arm64()
 
     if len(sys.argv) > 1:
         addon = sys.argv[1]
