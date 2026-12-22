@@ -1,6 +1,7 @@
 """Check the images and values of the channels other than the color."""
 
 import importlib
+import itertools
 import os
 import shutil
 import struct
@@ -133,6 +134,22 @@ def source(socket):
     return link.from_node
 
 
+# The sizes that Blender 4.5 draws these at, they aren't known without a window.
+SIZES = {"MAPPING": (140, 415), "TEX_IMAGE": (240, 271), "BSDF_PRINCIPLED": (240, 345)}
+
+
+def check_layout(nodes):
+    """Check that none of the nodes are on top of each other."""
+    boxes = []
+    for node in nodes:
+        width, height = SIZES.get(node.type, (150, 236))
+        x, y = node.location
+        boxes.append((node.name, x, x + width, y - height, y))
+    for a, b in itertools.combinations(boxes, 2):
+        apart = a[2] <= b[1] or b[2] <= a[1] or a[4] <= b[3] or b[4] <= a[3]
+        assert apart, f"{a[0]} is on top of {b[0]}"
+
+
 def write_principled(path, entries=(), images=(), links=()):
     """Write a Principled BSDF with image nodes, connected as links says."""
     w = Writer(b"LWO3")
@@ -223,10 +240,7 @@ def test_principled_images(folder):
     assert normal.image.name == "normal.png"
     assert normal.image.colorspace_settings.is_data
 
-    # None of the nodes are on top of each other.
-    nodes = shader.id_data.nodes
-    placed = [tuple(n.location) for n in nodes]
-    assert len(set(placed)) == len(placed)
+    check_layout(shader.id_data.nodes)
 
 
 def test_image_for_colors_and_values(folder):
@@ -315,3 +329,23 @@ def test_other_materials_keep_the_defaults():
     assert shader.inputs["Specular IOR Level"].default_value == 0.5
     assert shader.inputs["Emission Strength"].default_value == 0.0
     assert not [n for n in nodes if n.type == "TEX_IMAGE"]
+
+
+def test_layout():
+    """Projected images have the tallest nodes, and some aren't connected."""
+    delete_everything()
+    surf = addon_module("lwo_strut.LWO3")._obj_surf3()
+    surf.material = "Principled BSDF"
+    for channel in ("COLR", "Roughness", "NORM"):
+        surf.textures[channel] = []
+        for projection, wrap in ((0, 1), (3, 0), (4, 1), (4, 1)):
+            texture = addon_module("lwo_strut.lwoBase")._surf_texture()
+            texture.channel, texture.image = channel, SOURCE
+            texture.projection, texture.wrap = projection, (wrap, wrap)
+            surf.textures[channel].append(texture)
+    nodes = addon_module("gen_material").lwo2cycles(surf).mat.node_tree.nodes
+    images = [n for n in nodes if n.type == "TEX_IMAGE"]
+    assert len([n for n in images if not n.outputs["Color"].is_linked]) == 6
+    (normal_map,) = [n for n in nodes if n.type == "NORMAL_MAP"]
+    assert source(normal_map.inputs["Color"]).type == "MIX"
+    check_layout(nodes)
