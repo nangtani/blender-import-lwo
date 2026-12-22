@@ -40,23 +40,33 @@ LWO files store the path that each image had on the computer the file was saved 
 * Polygons, including keyhole NGONs. Polygons with more than 4 points are split into triangles
 * UV maps, vertex colors, weight maps, morphs, edge weights and vertex normals
 * Subpatches and skelegons
-* Materials, as a Principled BSDF with the color of the surface
+* Materials, as a Principled BSDF with the color of the surface, and the images that are used for it
 
-Images that are used for the color of a surface are loaded, and added to the material as an Image Texture node. The node isn't connected yet, so connect it to Base Color yourself.
+### Images
+
+Images on the color of a surface are connected to Base Color. They are placed with their UV map, or with the planar, cylindrical, spherical or cubic projection that is set in LightWave. If there is more than one image they are mixed, with the opacity of each one.
+
+Some things can look different from LightWave:
+
+* The number of times that an image wraps around a cylinder or sphere isn't used, it always wraps once
+* Cubic projections can be turned on the top and bottom of an object
+* Projections use the pivot of a layer as their origin
+* The seam of cylindrical and spherical projections can be at another side
+
+Front projections, and images that Blender can't open, are added to the material but not connected.
 
 ### LWO3
 
 LWO3 files import in the same way as the older formats. The difference is in the surfaces, which LightWave 2018 and later store as a network of nodes:
 
 * The color is taken from the material node that is connected to the surface
-* Color images that are connected to a Standard, Principled BSDF or Dielectric material are added, as above
+* Color images that are connected to a Standard, Principled BSDF or Dielectric material are used, as above
 * For any other type of material only the color is used
 
 ## Not supported (yet)
 
 * LightWave Scene files, LWS
-* Connecting the images in a material
-* Roughness, metallic, transparency and normal maps. The parser reads these, but they aren't used in the Blender material
+* Roughness, metallic, transparency and normal maps, and images for anything other than the color. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
 ## LWO parser
