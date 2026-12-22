@@ -146,7 +146,7 @@ def apply_edge_weights(me, edge_weights):
     """Set edge creases from a map of "vertex vertex" to weight."""
     # Blender 4.0 replaced MeshEdge.crease with a mesh attribute.
     creases = None
-    if hasattr(me, "edge_creases_ensure"):
+    if "crease" not in bpy.types.MeshEdge.bl_rna.properties:
         creases = me.edge_creases_ensure()
 
     for edge in me.edges:
