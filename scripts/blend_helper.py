@@ -26,8 +26,7 @@ class blCopy:
 
 def delete_everything():
 
-    if (2, 79, 0) < bpy.app.version:
-        bpy.ops.wm.read_homefile()
+    bpy.ops.wm.read_homefile()
 
     for k in bpy.data.objects.keys():
         try:
@@ -35,25 +34,16 @@ def delete_everything():
         except KeyError:
             continue
 
-        if (2, 80, 0) < bpy.app.version:
-            o.select_get()
-        else:
-            o.select = True
+        o.select_get()
         bpy.ops.object.delete()
 
     for k in bpy.data.textures.keys():
         j = bpy.data.textures[k]
-        if (2, 79, 0) < bpy.app.version:
-            bpy.data.textures.remove(j)
-        else:
-            bpy.data.textures.remove(j, do_unlink=True)
+        bpy.data.textures.remove(j)
 
     for k in bpy.data.materials.keys():
         j = bpy.data.materials[k]
-        if (2, 79, 0) < bpy.app.version:
-            bpy.data.materials.remove(j)
-        else:
-            bpy.data.materials.remove(j, do_unlink=True)
+        bpy.data.materials.remove(j)
 
     for k in bpy.data.images.keys():
         j = bpy.data.images[k]

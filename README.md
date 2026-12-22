@@ -26,12 +26,12 @@ Tests exist for this addon. Tests are written in `pytest` and are enabled using 
 
 This allows testing to be completed on multiple versions of blender, including the nightly builds.  This flags any changes to the Blender Addon API that breaks the addon closer to when it happens.
 
-Tests run on Blender 3.3, 3.6, 4.3, 4.4, 4.5 and 5.0 through 5.3.
+Blender 4.2 is the oldest supported version. Tests run on Blender 4.2, 4.5 and 5.0 through 5.3.
 
 To run tests locally:
 
     `pip install blender-addon-tester`
-    `python scripts\test_addon.py io_scene_lwo 3.6`
+    `python scripts\test_addon.py io_scene_lwo 4.5`
 
 ## Not supported (yet)
 
