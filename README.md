@@ -30,7 +30,7 @@ Blender 4.2 is the oldest supported version. Tests run on Blender 4.2, 4.5, 5.2 
 
 To run tests locally:
 
-    `pip install "blender-addon-tester>=0.12.1"`
+    `pip install "blender-addon-tester>=0.12.2"`
     `python scripts\test_addon.py io_scene_lwo 4.5`
 
 ## Not supported (yet)
