@@ -302,6 +302,16 @@ def build_objects(lwo, ch):
                 vertloops[v.index] = []
             for k in me.loops:
                 vertloops[k.vertex_index].append(k.index)
+            for uvmap_key in layer_data.uvmaps_vmap.keys():
+                uvcoords = layer_data.uvmaps_vmap[uvmap_key]["PointMap"]
+                uvm = me.uv_layers.get(uvmap_key)
+                if uvm is None:
+                    continue
+                for pnt_id, (u, v) in uvcoords.items():
+                    for li in vertloops[pnt_id]:
+                        uvm.data[li].uv = [u, v]
+            # These replace the UVs of the points, but only in their own polygon. It's
+            # how a seam is stored, so they have to be set last.
             for uvmap_key in layer_data.uvmaps_vmad.keys():
                 uvcoords = layer_data.uvmaps_vmad[uvmap_key]["FaceMap"]
                 uvm = me.uv_layers.get(uvmap_key)
@@ -313,14 +323,6 @@ def build_objects(lwo, ch):
                             if pnt_id == me.loops[li].vertex_index:
                                 uvm.data[li].uv = [u, v]
                                 break
-            for uvmap_key in layer_data.uvmaps_vmap.keys():
-                uvcoords = layer_data.uvmaps_vmap[uvmap_key]["PointMap"]
-                uvm = me.uv_layers.get(uvmap_key)
-                if uvm is None:
-                    continue
-                for pnt_id, (u, v) in uvcoords.items():
-                    for li in vertloops[pnt_id]:
-                        uvm.data[li].uv = [u, v]
 
         # Apply the Edge Weighting.
         if len(layer_data.edge_weights) > 0:
