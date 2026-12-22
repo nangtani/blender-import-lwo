@@ -1,5 +1,6 @@
 """Check the mesh data itself, which the reference blends do not compare."""
 
+import math
 import struct
 
 import bpy
@@ -24,7 +25,15 @@ def chunk(name, data, size=">I"):
 
 
 def write_lwo(
-    path, points, polygons, edge_weights=(), surf_tags=None, uvs=(), polygon_uvs=()
+    path,
+    points,
+    polygons,
+    edge_weights=(),
+    surf_tags=None,
+    uvs=(),
+    polygon_uvs=(),
+    angles=(),
+    polygon_type=b"FACE",
 ):
     """Write a one layer LWO2 file, with "Default" as its only surface.
 
@@ -32,6 +41,8 @@ def write_lwo(
     surf_tags holds a tag for each polygon: 0 is "Default", 1 is "Missing", and
     None leaves the polygon without one.
     uvs holds (point, u, v), and polygon_uvs (point, polygon, u, v).
+    angles holds the smoothing angle of "Default", and of "Missing" if that has to
+    be in the file too, in degrees.
     """
     surf_tags = surf_tags or [0] * len(polygons)
     pnts = b"".join(struct.pack(">fff", *p) for p in points)
@@ -42,7 +53,7 @@ def write_lwo(
     body = chunk(b"TAGS", b"Default\0Missing\0")
     body += chunk(b"LAYR", struct.pack(">HHfff", 0, 0, 0, 0, 0) + b"Mesh\0\0")
     body += chunk(b"PNTS", pnts)
-    body += chunk(b"POLS", b"FACE" + pols)
+    body += chunk(b"POLS", polygon_type + pols)
     body += chunk(b"PTAG", b"SURF" + ptag)
     if uvs:
         vmap = b"".join(struct.pack(">Hff", *uv) for uv in uvs)
@@ -53,7 +64,9 @@ def write_lwo(
     if edge_weights:
         vmad = b"".join(struct.pack(">HHf", *w) for w in edge_weights)
         body += chunk(b"VMAD", b"WGHT\0\1Edge Weight\0" + vmad)
-    body += chunk(b"SURF", b"Default\0\0\0")
+    for name, angle in zip((b"Default", b"Missing"), angles or [0], strict=False):
+        sman = chunk(b"SMAN", struct.pack(">f", math.radians(angle)), ">H")
+        body += chunk(b"SURF", name + b"\0\0\0" + sman)
     path.write_bytes(chunk(b"FORM", b"LWO2" + body))
 
 
@@ -190,3 +203,68 @@ def test_polygon_uvs_replace_point_uvs(tmp_path):
             if (point, polygon.index) == (1, 1):
                 expected = (1.0, 0.25)
             assert tuple(layer.data[i].uv) == expected
+
+
+def bend(degrees):
+    """Points and polygons of two squares, with this angle between them."""
+    x, z = 1 + math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (x, 0, z), (x, 1, z)]
+    return points, [(0, 1, 2, 3), (1, 4, 5, 2)]
+
+
+def object_of(mesh):
+    (ob,) = [ob for ob in bpy.data.objects if ob.data == mesh]
+    return ob
+
+
+def is_smooth(mesh):
+    """Return whether the light goes on smoothly between the two squares."""
+    (edge,) = [e for e in mesh.edges if tuple(sorted(e.vertices)) == (1, 2)]
+    corners = zip(corner_normals(mesh), mesh.loops, strict=True)
+    normals = [normal for normal, corner in corners if corner.vertex_index == 1]
+    assert len(normals) == 2
+    smooth = normals[0].angle(normals[1]) < 1e-3
+    assert smooth != edge.use_edge_sharp or not mesh.polygons[0].use_smooth
+    return smooth
+
+
+@pytest.mark.parametrize(
+    "degrees, angle, smooth",
+    [
+        (60, 89.5, True),
+        (60, 60, True),
+        (60, 45, False),
+        (20, 15, False),
+        (20, 0, False),
+    ],
+)
+def test_smoothing_angle(tmp_path, degrees, angle, smooth):
+    path = tmp_path / "bend.lwo"
+    points, polygons = bend(degrees)
+    write_lwo(path, points, polygons, angles=[angle])
+    mesh = import_mesh(path)
+    assert is_smooth(mesh) == smooth
+    (modifier,) = object_of(mesh).modifiers
+    # It splits the marked edges only, not those above an angle of its own.
+    assert modifier.type == "EDGE_SPLIT"
+    assert modifier.use_edge_sharp and not modifier.use_edge_angle
+
+
+@pytest.mark.parametrize("angle, smooth", [(89.5, True), (30, False)])
+def test_smoothing_angle_between_surfaces(tmp_path, angle, smooth):
+    path = tmp_path / "bend.lwo"
+    points, polygons = bend(60)
+    write_lwo(path, points, polygons, surf_tags=[0, 1], angles=[89.5, angle])
+    assert is_smooth(import_mesh(path)) == smooth
+
+
+def test_smoothing_angle_of_subpatches(tmp_path):
+    path = tmp_path / "subpatches.lwo"
+    write_lwo(path, CUBE_POINTS, CUBE_POLYGONS, angles=[60], polygon_type=b"PTCH")
+    # The cube is round once it is subdivided, so none of its edges are sharp.
+    mesh = import_mesh(path)
+    assert not any(e.use_edge_sharp for e in mesh.edges)
+    ob = object_of(mesh)
+    assert [m.type for m in ob.modifiers] == ["SUBSURF", "EDGE_SPLIT"]
+    assert ob.modifiers[1].use_edge_angle
+    assert ob.modifiers[1].split_angle == pytest.approx(math.radians(60))

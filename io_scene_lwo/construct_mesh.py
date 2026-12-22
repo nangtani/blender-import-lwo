@@ -16,6 +16,8 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
+import math
+
 import bmesh
 import bpy
 import mathutils
@@ -182,6 +184,21 @@ def apply_edge_weights(me, edge_weights):
         creases.data[edge.index].value = min(max(weight, 0.0), 1.0)
 
 
+def mark_sharp_edges(bm, angles):
+    """Mark the edges that are too sharp to be smooth, by the angle of the surfaces.
+
+    angles holds the largest angle that is smoothed, for each material slot. The
+    smallest of the two counts between surfaces.
+    """
+    bm.normal_update()
+    for edge in bm.edges:
+        faces = edge.link_faces
+        if len(faces) == 2 and faces[0].smooth and faces[1].smooth:
+            limit = min(angles[face.material_index] for face in faces)
+            # Angles are stored as floats, so allow for some rounding.
+            edge.smooth = edge.calc_face_angle(0.0) <= limit + 1e-4
+
+
 def build_objects(lwo, ch):
     """Using the gathered data, create the objects."""
     ob_dict = {}  # Used for the parenting setup.
@@ -227,9 +244,12 @@ def build_objects(lwo, ch):
 
         # Create the Material Slots and assign the MatIndex to the correct faces.
         mat_slot = 0
+        angles = []  # The smoothing angle of each slot
         for surf_key, polygons in get_surf_tags(layer_data).items():
             material = get_material(lwo, ch, surf_key)
             me.materials.append(material.mat)
+            surf = lwo.surfs.get(material.name)
+            angles.append(surf.angle if surf else 0.0)
 
             for fi in polygons:
                 me.polygons[fi].material_index = mat_slot
@@ -328,6 +348,8 @@ def build_objects(lwo, ch):
         if len(layer_data.edge_weights) > 0:
             apply_edge_weights(me, layer_data.edge_weights)
 
+        add_subd = layer_data.has_subds and ch.add_subd_mod
+
         # Now triangulate the NGons.
         # if not 0 == len(ngons):
         # if True:
@@ -343,6 +365,11 @@ def build_objects(lwo, ch):
                     faces.append(face)
             print(f"{len(faces)} NGONs")
             bmesh.ops.triangulate(bm, faces=faces)
+
+            # The edges aren't as sharp once they are subdivided, the Edge Split
+            # modifier takes care of those.
+            if angles and not add_subd:
+                mark_sharp_edges(bm, angles)
 
             # Finish up, write the bmesh back to the mesh
             bm.to_mesh(me)
@@ -360,10 +387,14 @@ def build_objects(lwo, ch):
             apply_vertex_normals(me, layer_data.vnorms)
 
         # Unfortunately we can't exlude certain faces from the subdivision.
-        if layer_data.has_subds and ch.add_subd_mod:
+        if add_subd:
             ob.modifiers.new(name="Subsurf", type="SUBSURF")
-
-        ob.modifiers.new(name="Edge Split", type="EDGE_SPLIT")
+        modifier = ob.modifiers.new(name="Edge Split", type="EDGE_SPLIT")
+        # Without subdivision the edges to split are already marked as sharp.
+        modifier.use_edge_angle = add_subd
+        if add_subd:
+            # There is a single angle here for all of the surfaces.
+            modifier.split_angle = min(max(angles, default=0.0), math.pi)
 
         # Should we build an armature from the embedded rig?
         if len(layer_data.bones) > 0 and ch.skel_to_arm:
