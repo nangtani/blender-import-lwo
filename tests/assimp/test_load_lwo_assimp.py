@@ -37,9 +37,9 @@ def test_load_assimp6():
     load_lwo(infile, cancel_search=True)
 
 
-# def test_load_assimp7():
-#     infile = "tests/assimp/src/LWO/LWO2/ModoExport_vertNormals.lwo"
-#     load_lwo(infile, cancel_search=True)
+def test_load_assimp7():
+    infile = "tests/assimp/src/LWO/LWO2/ModoExport_vertNormals.lwo"
+    load_lwo(infile, cancel_search=True)
 
 
 def test_load_assimp8():
