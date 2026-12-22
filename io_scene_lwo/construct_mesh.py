@@ -20,6 +20,7 @@ import bpy
 import bmesh
 import mathutils
 from .gen_material import lwo2cycles, get_existing
+from .lwo_strut.lwoBase import _obj_surf
 
 
 def create_mappack(data, map_name, map_type):
@@ -96,15 +97,45 @@ def build_armature(layer_data, bones):
         prev_bone = nb
 
 
+def build_material(surf, ch):
+    m = get_existing(surf, ch.use_existing_materials)
+    if m is None:
+        m = lwo2cycles(surf)
+    return m
+
+
 def build_materials(lwo, ch):
     print(f"Adding {len(lwo.surfs)} Materials")
 
     # renderer = bpy.context.scene.render.engine
     for key, surf in lwo.surfs.items():
-        m = get_existing(surf, ch.use_existing_materials)
-        if m is None:
-            m = lwo2cycles(surf)
-        lwo.materials[key] = m
+        lwo.materials[key] = build_material(surf, ch)
+
+
+def get_surf_tags(layer_data):
+    """Return {tag index: polygons}, with those that have no surface at -1."""
+    surf_tags = dict(layer_data.surf_tags)
+    tagged = set().union(*surf_tags.values())
+    untagged = [i for i in range(len(layer_data.pols)) if i not in tagged]
+    # Without any surface there are no materials to tell them apart from.
+    if surf_tags and untagged:
+        surf_tags[-1] = surf_tags.get(-1, []) + untagged
+    return surf_tags
+
+
+def get_material(lwo, ch, tag_index):
+    """Return the material of the surface that a tag of the polygons names.
+
+    Some files don't have that surface, or not even the tag. The polygons get a
+    plain material then, without one they would show the first one of the mesh.
+    """
+    name = lwo.tags[tag_index] if 0 <= tag_index < len(lwo.tags) else None
+    if name not in lwo.materials:
+        print(f"WARNING: surface {name} (tag {tag_index}) is not in the file")
+        surf = _obj_surf()
+        surf.name = name or surf.name
+        lwo.materials[name] = build_material(surf, ch)
+    return lwo.materials[name]
 
 
 def collapse_repeated_points(pols):
@@ -196,17 +227,15 @@ def build_objects(lwo, ch):
 
         # Create the Material Slots and assign the MatIndex to the correct faces.
         mat_slot = 0
-        for surf_key in layer_data.surf_tags:
-            if lwo.tags[surf_key] in lwo.materials:
-                me.materials.append(lwo.materials[lwo.tags[surf_key]].mat)
+        for surf_key, polygons in get_surf_tags(layer_data).items():
+            material = get_material(lwo, ch, surf_key)
+            me.materials.append(material.mat)
 
-                for fi in layer_data.surf_tags[surf_key]:
-                    me.polygons[fi].material_index = mat_slot
-                    me.polygons[fi].use_smooth = lwo.materials[
-                        lwo.tags[surf_key]
-                    ].smooth
+            for fi in polygons:
+                me.polygons[fi].material_index = mat_slot
+                me.polygons[fi].use_smooth = material.smooth
 
-                mat_slot += 1
+            mat_slot += 1
 
         #         # Create the Split Vertex Normals.
         #         print(len(layer_data.lnorms))

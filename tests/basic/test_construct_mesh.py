@@ -22,17 +22,22 @@ def chunk(name, data, size=">I"):
     return name + struct.pack(size, len(data)) + data + b"\0" * (len(data) % 2)
 
 
-def write_lwo(path, points, polygons, edge_weights=()):
-    """Write a one layer LWO2 file.
+def write_lwo(path, points, polygons, edge_weights=(), surf_tags=None):
+    """Write a one layer LWO2 file, with "Default" as its only surface.
 
     edge_weights holds (point, polygon, weight), as LightWave stores them.
+    surf_tags holds a tag for each polygon: 0 is "Default", 1 is "Missing", and
+    None leaves the polygon without one.
     """
+    surf_tags = surf_tags or [0] * len(polygons)
     pnts = b"".join(struct.pack(">fff", *p) for p in points)
     pols = b"".join(
         struct.pack(f">H{len(p)}H", len(p), *p) for p in polygons
     )
-    ptag = b"".join(struct.pack(">HH", i, 0) for i in range(len(polygons)))
-    body = chunk(b"TAGS", b"Default\0")
+    ptag = b"".join(
+        struct.pack(">HH", i, tag) for i, tag in enumerate(surf_tags) if tag is not None
+    )
+    body = chunk(b"TAGS", b"Default\0Missing\0")
     body += chunk(b"LAYR", struct.pack(">HHfff", 0, 0, 0, 0, 0) + b"Mesh\0\0")
     body += chunk(b"PNTS", pnts)
     body += chunk(b"POLS", b"FACE" + pols)
@@ -110,3 +115,16 @@ def test_repeated_points_do_not_hang(tmp_path):
 
     mesh = import_mesh(path)
     assert len(mesh.polygons) == 6
+
+
+@pytest.mark.parametrize("tag, name", [(1, "Missing"), (7, "Default.001"), (None, "Default.001")])
+def test_missing_surface_gets_its_own_material(tmp_path, tag, name):
+    # The file has no surface for tag 1, there is no tag 7 at all, and with None
+    # the polygons have no tag.
+    path = tmp_path / "missing_surface.lwo"
+    write_lwo(path, CUBE_POINTS, CUBE_POLYGONS, surf_tags=[tag] * 3 + [0] * 3)
+
+    mesh = import_mesh(path)
+    assert len(mesh.polygons) == 6
+    names = [mesh.materials[p.material_index].name for p in mesh.polygons]
+    assert names == [name] * 3 + ["Default"] * 3
