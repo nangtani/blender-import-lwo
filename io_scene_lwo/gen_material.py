@@ -121,6 +121,12 @@ PRINCIPLED_CHANNELS = {
 # The color of a normal map where it doesn't change the normal.
 FLAT_NORMAL: tuple[float, ...] = (0.5, 0.5, 1.0, 1.0)
 
+# The space for a node, across and down. Blender only knows the size of a node once
+# it is drawn. A Mapping node is much taller than the others.
+NODE_WIDTH = 300
+NODE_HEIGHT = 300
+NODE_HEIGHTS = {"MAPPING": 450}
+
 # The inputs of the Surface node in LWO2 files.
 SURFACE_INPUTS = {"Color": "COLR", "Normal": "NORM"}
 
@@ -384,7 +390,9 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
         broken = os.path.isfile(layer.image) and not image.size[0]
         if broken or not (supported and layer.blend_type):
             print(f"WARNING: {surf.name}: {image.name} is not connected")
-            tree.nodes.new("ShaderNodeTexImage").image = image
+            texture = tree.nodes.new("ShaderNodeTexImage")
+            texture.image = image
+            rows.append([texture])
             continue
         if channel == "NORM":
             color = FLAT_NORMAL
@@ -398,12 +406,13 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
             color = socket.default_value
         output, row = add_layer(tree, layer, image, output, color, has_pivot)
         rows.append(row)
-        top = layer
+        top = layer, row
     if top is not None:
         if channel == "NORM":
-            normal_map = add_normal_map(tree, top, output)
+            layer, row = top
+            normal_map = add_normal_map(tree, layer, output)
             output = normal_map.outputs["Normal"]
-            rows[-1].append(normal_map)
+            row.append(normal_map)
         tree.links.new(output, socket)
     return rows
 
@@ -419,6 +428,18 @@ def set_values(surf, shader):
     for name, value in values.items():
         if value is not None:
             shader.inputs[name].default_value = value
+
+
+def place_nodes(shader, rows):
+    """Place each row of nodes to the left of the shader, below the one before it.
+
+    They are all at the same place otherwise.
+    """
+    x, y = shader.location
+    for row in rows:
+        for i, node in enumerate(reversed(row)):
+            node.location = (x - NODE_WIDTH * (i + 1), y)
+        y -= max(NODE_HEIGHTS.get(node.type, NODE_HEIGHT) for node in row)
 
 
 def lwo2cycles(surf_data, has_pivot=False):
@@ -444,10 +465,6 @@ def lwo2cycles(surf_data, has_pivot=False):
             add_channel_images(tree, surf_data, channel, socket, has_colors, has_pivot)
         )
 
-    # The nodes are all at the same place otherwise.
-    x, y = d.location
-    for i, row in enumerate(rows):
-        for j, node in enumerate(reversed(row)):
-            node.location = (x - 300 * (j + 1), y - 350 * i)
+    place_nodes(d, rows)
 
     return m
