@@ -176,7 +176,7 @@ class lwoObject:
             imagefile = os.path.basename(clip.replace('\\', os.sep))
             ifile = None
             for f in files:
-                if re.search(re.escape(imagefile), f, re.I):
+                if imagefile.lower() == os.path.basename(f).lower():
                     if self.absfilepath:
                         ifile = os.path.abspath(f)
                     else:

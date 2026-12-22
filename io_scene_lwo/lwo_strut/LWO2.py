@@ -82,6 +82,11 @@ class LWO2(LWOBase):
         b"VMAP": ("uvname", "S"),
     }
     TEXTURE_TYPES = (b"IMAP", b"PROC", b"GRAD", b"SHDR")
+    IMAGE_NODES = ("Image", "NormalMap")
+    IMAGE_PARAMETERS = (b"IOPC", b"ISCL", b"IPOS", b"IROT", b"IFAL")
+
+    # The clips inside image nodes have no ID, they are given one from here.
+    FIRST_NODE_CLIP = 0x1000000
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -165,6 +170,19 @@ class LWO2(LWOBase):
         self.clip_info[c_id] = clip
         if clip.path is not None:
             self.clips[c_id] = clip.path
+
+    def add_node_clip(self, clip):
+        """Return the ID of the clip inside an image node, or None."""
+        if clip.path is None:
+            return None
+        for c_id in self.clips:
+            if clip.path == self.clips[c_id]:
+                return c_id
+        c_id = max([self.FIRST_NODE_CLIP - 1, *self.clips]) + 1
+        clip.index = c_id
+        self.clip_info[c_id] = clip
+        self.clips[c_id] = clip.path
+        return c_id
 
     def read_envelope(self, index, blocks):
         """Read the keys of an envelope."""
@@ -761,6 +779,67 @@ class LWO2(LWOBase):
                 node.gradient = self.read_gradient(b)
             elif not b.is_form:
                 node.settings[name] = b.data
+        if node.name in self.IMAGE_NODES:
+            self.read_image(form, node)
+
+    def read_image(self, form, node):
+        """
+        Read the data of an image node, as a texture.
+
+        The clip is held in the node, it doesn't refer to a top level clip.
+        """
+        texture = _surf_texture()
+        p = texture.position
+        for b in form:
+            texture.raw.append(b)
+            name = b.name.decode("ascii", "replace")
+            parameter = self.read_parameter(b)
+            if parameter is not None:
+                self.add_setting(texture, name, parameter)
+                values, envelope = parameter
+                # The placement of a texture ends with an envelope index, all
+                # of them are in the envelopes of the texture.
+                index = 0
+                if envelope is not None:
+                    first = envelope[0] if isinstance(envelope, tuple) else envelope
+                    index = getattr(first, "index", first)
+            elif b.name in self.IMAGE_PARAMETERS:
+                continue  # Not understood, it's only kept as raw data
+            elif b.name in (b"IREF", b"IUVI"):
+                texture.settings[name] = b.string
+            elif 4 == len(b.data) and not b.is_form:
+                (texture.settings[name],) = b.unpack(">I")
+            elif not b.is_form:
+                texture.settings[name] = b.data
+
+            if b"IIMG" == b.name:
+                clip = b.find(b"CLIP")
+                if clip is not None:
+                    texture.clip = self.read_clip_blocks(None, clip)
+                    texture.clipid = self.add_node_clip(texture.clip)
+                    node.image = texture
+            elif b"IOPC" == b.name:
+                (texture.opac,) = values
+            elif b"IINV" == b.name:
+                (texture.nega,) = b.unpack(">I")
+            elif b"IMAP" == b.name:
+                (texture.projection,) = b.unpack(">I")
+            elif b"IAXS" == b.name:
+                (texture.axis,) = b.unpack(">I")
+            elif b"ISCL" == b.name:
+                p.size = (*values, index)
+            elif b"IPOS" == b.name:
+                p.cntr = (*values, index)
+            elif b"IROT" == b.name:
+                p.rota = (*values, index)
+            elif b"IFAL" == b.name:
+                p.fall = (0, *values, index)
+            elif b"IREF" == b.name:
+                p.oref = b.string
+            elif b"IWRL" == b.name:
+                (p.csys,) = b.unpack(">I")
+            elif b"IUVI" == b.name:
+                texture.uvname = b.string
 
     def read_node_tags(self, form, node):
         t = _obj_nodeTag()
