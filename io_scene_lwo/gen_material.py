@@ -57,7 +57,8 @@ def lwo2cycles(surf_data):
     nodes = m.mat.node_tree.nodes
 
     color = (surf_data.colr[0], surf_data.colr[1], surf_data.colr[2], surf_data.diff)
-    d = nodes["Principled BSDF"]
+    # Node names are translated when Blender runs in another language, types are not.
+    d = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
     d.inputs[0].default_value = color
 
     for textures_type, textures in surf_data.textures.items():
