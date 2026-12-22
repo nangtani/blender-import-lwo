@@ -107,6 +107,61 @@ def build_materials(lwo, ch):
         lwo.materials[key] = m
 
 
+def collapse_repeated_points(pols):
+    """Drop points that repeat the previous point of the same polygon.
+
+    They make an edge from a point to itself, which sends the triangulation into
+    an endless loop in Blender 5.x. Keyhole NGONs also use a point twice, but
+    never twice in a row, so they are left alone.
+    """
+    for i, pol in enumerate(pols):
+        # pol[-1] precedes pol[0], as the polygon is closed.
+        pnts = [pnt for j, pnt in enumerate(pol) if pnt != pol[j - 1]]
+        if pnts and len(pnts) < len(pol):
+            pols[i] = pnts
+
+
+def apply_vertex_normals(me, vnorms):
+    """Set custom normals from a map of vertex index to normal."""
+    # Modo mirrors the normals it exports, but not the points: Z in the file, Y
+    # here. Use whichever direction agrees with the faces.
+    agree = mirrored = 0.0
+    for vi, (x, y, z) in vnorms.items():
+        normal = me.vertices[vi].normal
+        agree += normal.dot((x, y, z))
+        mirrored += normal.dot((x, -y, z))
+    if mirrored > agree:
+        vnorms = {vi: (x, -y, z) for vi, (x, y, z) in vnorms.items()}
+
+    # A zero vector keeps the normal that Blender calculates.
+    normals = [vnorms.get(v.index, (0.0, 0.0, 0.0)) for v in me.vertices]
+
+    # Before Blender 4.1 custom normals are ignored without auto smooth.
+    if hasattr(me, "use_auto_smooth"):
+        me.use_auto_smooth = True
+    me.normals_split_custom_set_from_vertices(normals)
+
+
+def apply_edge_weights(me, edge_weights):
+    """Set edge creases from a map of "vertex vertex" to weight."""
+    # Blender 4.0 replaced MeshEdge.crease with a mesh attribute.
+    creases = None
+    if hasattr(me, "edge_creases_ensure"):
+        creases = me.edge_creases_ensure()
+
+    for edge in me.edges:
+        v0, v1 = edge.vertices
+        weight = edge_weights.get(f"{v0} {v1}", edge_weights.get(f"{v1} {v0}"))
+        if weight is None:
+            continue
+        # Only MeshEdge.crease limits the value itself.
+        weight = min(max(weight, 0.0), 1.0)
+        if creases is None:
+            edge.crease = weight
+        else:
+            creases.data[edge.index].value = weight
+
+
 def build_objects(lwo, ch):
     """Using the gathered data, create the objects."""
     ob_dict = {}  # Used for the parenting setup.
@@ -125,6 +180,8 @@ def build_objects(lwo, ch):
         bpy.ops.object.mode_set(mode="OBJECT")
 
     for layer_data in lwo.layers:
+        collapse_repeated_points(layer_data.pols)
+
         face_edges = []
         me = bpy.data.meshes.new(layer_data.name)
         me.from_pydata(layer_data.pnts, face_edges, layer_data.pols)
@@ -162,12 +219,6 @@ def build_objects(lwo, ch):
                     ].smooth
 
                 mat_slot += 1
-
-        # Create the Vertex Normals.
-        if len(layer_data.vnorms) > 0:
-            print("Adding Vertex Normals")
-            for vi in layer_data.vnorms.keys():
-                me.vertices[vi].normal = layer_data.vnorms[vi]
 
         #         # Create the Split Vertex Normals.
         #         print(len(layer_data.lnorms))
@@ -257,13 +308,7 @@ def build_objects(lwo, ch):
 
         # Apply the Edge Weighting.
         if len(layer_data.edge_weights) > 0:
-            for edge in me.edges:
-                edge_sa = "{0} {1}".format(edge.vertices[0], edge.vertices[1])
-                edge_sb = "{0} {1}".format(edge.vertices[1], edge.vertices[0])
-                if edge_sa in layer_data.edge_weights:
-                    edge.crease = layer_data.edge_weights[edge_sa]
-                elif edge_sb in layer_data.edge_weights:
-                    edge.crease = layer_data.edge_weights[edge_sb]
+            apply_edge_weights(me, layer_data.edge_weights)
 
         # Now triangulate the NGons.
         # if not 0 == len(ngons):
@@ -286,9 +331,15 @@ def build_objects(lwo, ch):
             bm.free()
 
         # We may have some invalid mesh data, See: [#27916]
-        # keep this last!
+        # Keep this after everything that changes the geometry.
         print(f"Validating mesh: {me.name}...")
         me.validate()
+
+        # Create the Vertex Normals. This has to follow the validation, which
+        # clears custom normals.
+        if len(layer_data.vnorms) > 0:
+            print("Adding Vertex Normals")
+            apply_vertex_normals(me, layer_data.vnorms)
 
         # Unfortunately we can't exlude certain faces from the subdivision.
         if layer_data.has_subds and ch.add_subd_mod:
