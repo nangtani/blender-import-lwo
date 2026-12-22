@@ -45,10 +45,12 @@
 # 1.2 Added Absolute Morph and CC Edge Weight support.
 #     Made edge creation safer.
 # 1.0 First Release
+import os
+
 import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy.types import Operator
-from bpy_extras.io_utils import ImportHelper
+from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from .construct_mesh import build_objects
 from .lwo_strut.lwoExceptions import (
@@ -179,13 +181,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
     bl_label = "Import LWO"
     bl_description = "Import a LightWave Object file"
     bl_options = {"REGISTER", "UNDO"}
-    filepath: StringProperty(subtype="FILE_PATH")
     filter_glob: StringProperty(default="*.lwo;*.lwo2", options={"HIDDEN"})
-
-    file_handler = {
-        "extensions": [".lwo", ".lwo2"],
-        "appcategories": ["blender"],  # For drag/drop into Blender window
-    }
 
     bpy.types.Scene.ch = None
     bpy.types.Scene.lwo = None
@@ -213,6 +209,14 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
 
     def invoke(self, context, event):  # gui: no cover
         wm = context.window_manager
+        # The path is known if the file was dropped into Blender. Only the options
+        # are left to ask for then.
+        if self.properties.is_property_set("filepath"):
+            return wm.invoke_props_dialog(
+                self,
+                title=os.path.basename(self.filepath),
+                confirm_text="Import LWO",
+            )
         wm.fileselect_add(self)
         return {"RUNNING_MODAL"}
 
@@ -287,6 +291,19 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         self.layout.operator(IMPORT_OT_lwo.bl_idname, text="LightWave Object (.lwo)")
 
 
+class IO_FH_lwo(bpy.types.FileHandler):
+    """Import a file that is dropped into Blender."""
+
+    bl_idname = "IO_FH_lwo"
+    bl_label = "LightWave Object"
+    bl_import_operator = IMPORT_OT_lwo.bl_idname
+    bl_file_extensions = ".lwo;.lwo2"
+
+    @classmethod
+    def poll_drop(cls, context):
+        return poll_file_object_drop(context)
+
+
 # Panel
 class IMPORT_PT_Debug(bpy.types.Panel):
     bl_idname = "IMPORT_PT_Debug"
@@ -311,6 +328,7 @@ class IMPORT_PT_Debug(bpy.types.Panel):
 
 classes = (
     IMPORT_OT_lwo,
+    IO_FH_lwo,
     WM_OT_lwo_file_browser,
     WM_OT_messagebox,
 )

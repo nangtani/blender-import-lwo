@@ -19,7 +19,7 @@
 import logging
 import os
 import re
-from glob import glob
+from glob import escape, glob
 from pprint import pprint
 
 from .lwoDetect import LWODetect
@@ -152,32 +152,52 @@ class lwoObject:
                 paths.append(s)
         return paths
 
+    def find_stored_path(self, clip):
+        """Return the image at the path that is in the file, or None."""
+        for search_path in self.search_paths:
+            # This is the path itself if it's absolute.
+            path = os.path.join(search_path, clip)
+            if os.path.isfile(path):
+                return path
+        return None
+
+    def image_path(self, path):
+        """Return the path in the form that absfilepath asks for."""
+        if not self.absfilepath:
+            try:
+                return os.path.relpath(path)
+            except ValueError:
+                pass  # Windows has no relative path to another drive.
+        return os.path.abspath(path)
+
     def resolve_clips(self):
         self.l.info("Resolving Images:")
         self.l.debug(f"Recursive: {self.ch.recursive}")
         files = []
         for search_path in self.search_paths:
+            # The name of a folder can have characters that glob uses, like "[".
+            folder = escape(search_path)
             if self.ch.recursive:
-                files.extend(glob(f"{search_path}/**/*.*", recursive=self.ch.recursive))
+                files.extend(glob(f"{folder}/**/*.*", recursive=self.ch.recursive))
             else:
-                files.extend(glob(f"{search_path}/*.*"))
+                files.extend(glob(f"{folder}/*.*"))
 
         for c_id in self.clips:
-            clip = self.clips[c_id]
             # LW is windows tools, so windows path need to be replaced
             # under linux, and treated the sameunder windows
-            imagefile = os.path.basename(clip.replace("\\", os.sep))
-            ifile = None
-            for f in files:
-                if imagefile.lower() == os.path.basename(f).lower():
-                    if self.absfilepath:
-                        ifile = os.path.abspath(f)
-                    else:
-                        ifile = os.path.relpath(f)
+            clip = self.clips[c_id].replace("\\", os.sep)
+            imagefile = os.path.basename(clip).lower()
+            found = self.find_stored_path(clip)
+            if found is None:
+                for f in files:
+                    if imagefile == os.path.basename(f).lower():
+                        found = f
 
-                    if ifile not in self.images:
-                        self.images.append(ifile)
-                    continue
+            ifile = None
+            if found is not None:
+                ifile = self.image_path(found)
+                if ifile not in self.images:
+                    self.images.append(ifile)
 
             self.ch.images[c_id] = ifile
             self.l.debug(f"    I: {self.clips[c_id]}")

@@ -23,12 +23,15 @@ def chunk(name, data, size=">I"):
     return name + struct.pack(size, len(data)) + data + b"\0" * (len(data) % 2)
 
 
-def write_lwo(path, points, polygons, edge_weights=(), surf_tags=None):
+def write_lwo(
+    path, points, polygons, edge_weights=(), surf_tags=None, uvs=(), polygon_uvs=()
+):
     """Write a one layer LWO2 file, with "Default" as its only surface.
 
     edge_weights holds (point, polygon, weight), as LightWave stores them.
     surf_tags holds a tag for each polygon: 0 is "Default", 1 is "Missing", and
     None leaves the polygon without one.
+    uvs holds (point, u, v), and polygon_uvs (point, polygon, u, v).
     """
     surf_tags = surf_tags or [0] * len(polygons)
     pnts = b"".join(struct.pack(">fff", *p) for p in points)
@@ -41,6 +44,12 @@ def write_lwo(path, points, polygons, edge_weights=(), surf_tags=None):
     body += chunk(b"PNTS", pnts)
     body += chunk(b"POLS", b"FACE" + pols)
     body += chunk(b"PTAG", b"SURF" + ptag)
+    if uvs:
+        vmap = b"".join(struct.pack(">Hff", *uv) for uv in uvs)
+        body += chunk(b"VMAP", b"TXUV\0\2UV\0\0" + vmap)
+    if polygon_uvs:
+        vmad = b"".join(struct.pack(">HHff", *uv) for uv in polygon_uvs)
+        body += chunk(b"VMAD", b"TXUV\0\2UV\0\0" + vmad)
     if edge_weights:
         vmad = b"".join(struct.pack(">HHf", *w) for w in edge_weights)
         body += chunk(b"VMAD", b"WGHT\0\1Edge Weight\0" + vmad)
@@ -161,3 +170,23 @@ def test_lwob_curves_leave_the_polygons_alone(tmp_path):
     assert len(mesh.polygons) == 6
     names = [mesh.materials[p.material_index].name for p in mesh.polygons]
     assert names == ["Body"] * 6
+
+
+def test_polygon_uvs_replace_point_uvs(tmp_path):
+    """At a seam a point has another UV in one of the polygons that share it."""
+    path = tmp_path / "seam.lwo"
+    points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)]
+    polygons = [(0, 1, 2, 3), (1, 4, 5, 2)]
+    uvs = [(i, 0.125 * i, 0.5) for i in range(len(points))]
+    write_lwo(path, points, polygons, uvs=uvs, polygon_uvs=[(1, 1, 1.0, 0.25)])
+
+    mesh = import_mesh(path)
+    (layer,) = mesh.uv_layers
+    assert layer.name == "UV"
+    for polygon in mesh.polygons:
+        for i in polygon.loop_indices:
+            point = mesh.loops[i].vertex_index
+            expected = (0.125 * point, 0.5)
+            if (point, polygon.index) == (1, 1):
+                expected = (1.0, 0.25)
+            assert tuple(layer.data[i].uv) == expected
