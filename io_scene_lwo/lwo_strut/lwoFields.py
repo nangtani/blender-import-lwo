@@ -167,12 +167,23 @@ def set_envelopes(owner, name, envelopes):
         owner.envelopes[name] = envelopes[0] if single else tuple(envelopes)
 
 
+def fill_missing(value, default):
+    """Return the value, with the default for each part that the data was short of."""
+    if value is None:
+        return default
+    if isinstance(value, tuple) and isinstance(default, (tuple, list)):
+        if None in value and len(value) == len(default):
+            pairs = zip(value, default, strict=True)
+            return tuple(d if v is None else v for v, d in pairs)
+    return value
+
+
 def set_field(owner, name, data, fields):
     """Set the attribute that a block belongs to. Returns False if unknown."""
     if name not in fields:
         return False
     attribute, layout = fields[name]
     value, envelopes = decode(data, layout)
-    setattr(owner, attribute, value)
+    setattr(owner, attribute, fill_missing(value, getattr(owner, attribute, None)))
     set_envelopes(owner, name, envelopes)
     return True
