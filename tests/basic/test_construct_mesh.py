@@ -1,0 +1,120 @@
+"""Check the mesh data itself, which the reference blends do not compare."""
+import struct
+
+import bpy
+import pytest
+from blend_helper import delete_everything
+
+VERT_NORMALS = "tests/assimp/src/LWO/LWO2/ModoExport_vertNormals.lwo"
+
+CUBE_POINTS = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+CUBE_POLYGONS = [
+    (0, 1, 3, 2),
+    (4, 6, 7, 5),
+    (0, 4, 5, 1),
+    (2, 3, 7, 6),
+    (0, 2, 6, 4),
+    (1, 5, 7, 3),
+]
+
+
+def chunk(name, data, size=">I"):
+    return name + struct.pack(size, len(data)) + data + b"\0" * (len(data) % 2)
+
+
+def write_lwo(path, points, polygons, edge_weights=()):
+    """Write a one layer LWO2 file.
+
+    edge_weights holds (point, polygon, weight), as LightWave stores them.
+    """
+    pnts = b"".join(struct.pack(">fff", *p) for p in points)
+    pols = b"".join(
+        struct.pack(f">H{len(p)}H", len(p), *p) for p in polygons
+    )
+    ptag = b"".join(struct.pack(">HH", i, 0) for i in range(len(polygons)))
+    body = chunk(b"TAGS", b"Default\0")
+    body += chunk(b"LAYR", struct.pack(">HHfff", 0, 0, 0, 0, 0) + b"Mesh\0\0")
+    body += chunk(b"PNTS", pnts)
+    body += chunk(b"POLS", b"FACE" + pols)
+    body += chunk(b"PTAG", b"SURF" + ptag)
+    if edge_weights:
+        vmad = b"".join(struct.pack(">HHf", *w) for w in edge_weights)
+        body += chunk(b"VMAD", b"WGHT\0\1Edge Weight\0" + vmad)
+    body += chunk(b"SURF", b"Default\0\0\0")
+    path.write_bytes(chunk(b"FORM", b"LWO2" + body))
+
+
+def import_mesh(path):
+    delete_everything()
+    ch = bpy.types.Scene.ch
+    ch.cancel_search = True
+    try:
+        bpy.ops.import_scene.lwo(filepath=str(path))
+    finally:
+        ch.cancel_search = False
+    (mesh,) = bpy.data.meshes
+    return mesh
+
+
+def corner_normals(mesh):
+    # Blender 4.1 removed calc_normals_split. corner_normals is older than that,
+    # but is empty until the normals are calculated.
+    if hasattr(mesh, "calc_normals_split"):
+        mesh.calc_normals_split()
+        return [loop.normal.copy() for loop in mesh.loops]
+    return [n.vector.copy() for n in mesh.corner_normals]
+
+
+def edge_creases(mesh):
+    if "crease" in bpy.types.MeshEdge.bl_rna.properties:
+        values = [e.crease for e in mesh.edges]
+    else:
+        values = [c.value for c in mesh.edge_creases.data]
+    return {tuple(sorted(e.vertices)): v for e, v in zip(mesh.edges, values)}
+
+
+def test_vertex_normals_are_applied():
+    mesh = import_mesh(VERT_NORMALS)
+    assert mesh.has_custom_normals
+
+    # One normal from the file, for the point at (0.482, 2.083, -1.05). The Y
+    # axis is mirrored in the file.
+    expected = (0.328164, 0.667983, -0.667913)
+    normals = corner_normals(mesh)
+    found = [normals[c.index] for c in mesh.loops if c.vertex_index == 78]
+    assert found
+    for normal in found:
+        assert tuple(normal) == pytest.approx(expected, abs=1e-3)
+
+
+def test_vertex_normals_face_outwards():
+    mesh = import_mesh(VERT_NORMALS)
+    normals = corner_normals(mesh)
+    for polygon in mesh.polygons:
+        for li in polygon.loop_indices:
+            assert polygon.normal.dot(normals[li]) > 0
+
+
+def test_edge_weights_are_applied(tmp_path):
+    # A weight belongs to the edge between the point and the one after it.
+    # Values outside 0 to 1 are limited, as Blender creases have that range.
+    path = tmp_path / "edge_weights.lwo"
+    weights = [(0, 0, 0.5), (3, 0, 1.0), (4, 1, 2.0), (7, 1, -1.0)]
+    write_lwo(path, CUBE_POINTS, CUBE_POLYGONS, weights)
+
+    creases = edge_creases(import_mesh(path))
+    assert len(creases) == 12
+    # Blender 3.3 stores a crease in one byte.
+    expected = [0.0] * 9 + [0.5, 1.0, 1.0]
+    assert sorted(creases.values()) == pytest.approx(expected, abs=1 / 255)
+
+
+def test_repeated_points_do_not_hang(tmp_path):
+    # interceptor_nacell_L.lwo has polygons like these, which made Blender 5.x
+    # loop forever.
+    path = tmp_path / "repeated_points.lwo"
+    polygons = CUBE_POLYGONS + [(0, 1, 1, 0), (1, 1, 0, 0), (0, 1, 1, 3, 2, 2)]
+    write_lwo(path, CUBE_POINTS, polygons)
+
+    mesh = import_mesh(path)
+    assert len(mesh.polygons) == 6
