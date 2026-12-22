@@ -3,6 +3,7 @@ Import the same models, saved by LightWave as LWO2 and as LWO3.
 
 LWO2 is the reference: Blender has to end up with the same data for both.
 """
+
 import os
 
 import bpy
@@ -11,7 +12,9 @@ from blend_helper import delete_everything
 from lwo_helper import ImportFile
 
 BOX = "tests/basic/src/{}/box/"
-HULL = "tests/lwo_interceptor/src/{}/Federation - Interceptor/objects/interceptor_hull.lwo"
+HULL = (
+    "tests/lwo_interceptor/src/{}/Federation - Interceptor/objects/interceptor_hull.lwo"
+)
 
 
 def mesh_data(mesh):

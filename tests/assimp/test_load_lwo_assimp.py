@@ -198,7 +198,9 @@ def test_load_assimp38():
 
 
 def test_load_assimp39():
-    infile = "tests/assimp/src/LWO/LWO2/MappingModes/earth_spherical_x_scale_222_wrap_22.lwo"
+    infile = (
+        "tests/assimp/src/LWO/LWO2/MappingModes/earth_spherical_x_scale_222_wrap_22.lwo"
+    )
     load_lwo(infile, cancel_search=True)
 
 

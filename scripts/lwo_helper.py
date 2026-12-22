@@ -1,8 +1,9 @@
 import os
 import re
 import shutil
-import bpy
 import zipfile
+
+import bpy
 
 # from zipfile import ZipFile
 from blend_helper import delete_everything, diff_files

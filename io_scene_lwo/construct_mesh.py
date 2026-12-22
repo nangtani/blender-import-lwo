@@ -16,10 +16,11 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-import bpy
 import bmesh
+import bpy
 import mathutils
-from .gen_material import lwo2cycles, get_existing
+
+from .gen_material import get_existing, lwo2cycles
 from .lwo_strut.lwoBase import _obj_surf
 
 

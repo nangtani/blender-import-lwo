@@ -1,13 +1,14 @@
+import copy
 import os
 import re
-import copy
-import zipfile
 import shutil
 import types
-import bpy
-import bmesh
-from mathutils import Vector, Matrix, Euler, Quaternion
+import zipfile
 from pprint import pprint
+
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 
 class blCopy:

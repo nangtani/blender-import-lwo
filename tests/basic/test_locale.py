@@ -1,7 +1,7 @@
 import bpy
 import pytest
-from bpy.app.translations import pgettext_data
 from blend_helper import delete_everything
+from bpy.app.translations import pgettext_data
 
 
 @pytest.fixture(params=["ja_JP", "fr_FR"])
