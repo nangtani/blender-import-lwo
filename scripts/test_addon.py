@@ -1,11 +1,38 @@
 import os
+import platform
 import sys
 
 try:
     import blender_addon_tester as BAT
+    from blender_addon_tester import get_blender
 except Exception as e:
     print(e)
     sys.exit(1)
+
+
+def patch_addon_tester():
+    """Work around two faults in blender-addon-tester 0.12.0."""
+    # Its wheel lacks the requirements files that it installs into Blender's
+    # Python, so pytest is never installed there.
+    for name, packages in (
+        ("blender_requirements.txt", ["pytest", "coverage", "pytest-cov"]),
+        ("requirements.txt", []),
+    ):
+        path = os.path.join(get_blender.CURRENT_MODULE_DIRECTORY, name)
+        if not os.path.exists(path):
+            with open(path, "w") as f:
+                f.write("\n".join(packages) + "\n")
+
+    # It ignores the CPU type, and picks the Windows ARM build where there is one.
+    get_suffix = get_blender.getSuffix
+
+    def get_suffix_for_cpu(*args, **kwargs):
+        url, nightly = get_suffix(*args, **kwargs)
+        if platform.machine().lower() in ("amd64", "x86_64"):
+            url = url.replace("-windows-arm64", "-windows-x64")
+        return url, nightly
+
+    get_blender.getSuffix = get_suffix_for_cpu
 
 
 def main():
@@ -44,6 +71,7 @@ def main():
     #         "coverage": True,
     #         "pytest_args": "--ignore=tests/lwo_nasa",
     #     }
+    patch_addon_tester()
     try:
         exit_val = BAT.test_blender_addon(
             addon_path=addon, blender_revision=blender_rev, config=config
