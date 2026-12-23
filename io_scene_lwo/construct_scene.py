@@ -26,7 +26,9 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 from .construct_animation import animate_hidden, animate_item, animate_setting
+from .construct_bones import build_rigs
 from .construct_driver import _animator
+from .construct_ik import get_parent, rotation, solve, swap
 from .construct_mesh import build_layers
 from .read_object import read_object
 
@@ -62,21 +64,8 @@ class _result:
         self.objects = []  # Paths of files, or layers, that aren't found
         self.failed = []  # Files that can't be read
         self.images = []
-        self.bones = 0
         self.plugins = 0  # Items that are moved by a plugin
         self.expressions = 0  # Ones with something that isn't imported
-
-
-def swap(values):
-    """Turn a position from LightWave's axes into Blender's."""
-    x, y, z = values
-    return Vector((x, z, y))
-
-
-def rotation(angles):
-    """Turn heading, pitch and bank into a matrix."""
-    heading, pitch, bank = angles
-    return Euler((-pitch, -bank, -heading), "YXZ").to_matrix().to_4x4()
 
 
 def get_values(item, keyword, time):
@@ -192,29 +181,6 @@ class _objects:
                 bpy.data.objects.remove(ob)
                 if not mesh.users:
                     bpy.data.meshes.remove(mesh)
-
-
-def get_bones(lws):
-    """Return the IDs of the bones that something other than a bone is parented to.
-
-    That includes the bones above those.
-    """
-    items = {x.id: x for x in lws.items}
-    bones: set[int] = set()
-    for item in lws.items:
-        if "bone" == item.kind:
-            continue
-        parent = items.get(item.parent)
-        while parent and "bone" == parent.kind and parent.id not in bones:
-            bones.add(parent.id)
-            parent = items.get(get_parent(parent))
-    return bones
-
-
-def get_parent(item):
-    if item.parent is None and "bone" == item.kind:
-        return item.owner
-    return item.parent
 
 
 def build_light(item):
@@ -352,10 +318,13 @@ def set_parent(ob, parent, pivot):
     ob.matrix_parent_inverse = inverse
 
 
-def add_target(ob, target):
+def add_target(ob, target, bone=""):
+    """Let an object, or a bone, look at another object. bone is one of the target."""
     constraint = ob.constraints.new("TRACK_TO")
     constraint.target = target
-    if ob.type in ("CAMERA", "LIGHT"):
+    if bone:
+        constraint.subtarget = bone
+    if isinstance(ob, bpy.types.Object) and ob.type in ("CAMERA", "LIGHT"):
         constraint.track_axis = "TRACK_NEGATIVE_Z"
         constraint.up_axis = "UP_Y"
     else:
@@ -404,13 +373,13 @@ def set_scene(scene, lws, frame, camera):
         scene.render.pixel_aspect_y = max(1 / item.pixel_aspect, 1.0)
 
 
-def add_items(lws, objects, collection, time):
+def add_items(lws, objects, collection, animator):
     """Create the objects, return {ID: (object, item)}."""
-    bones = get_bones(lws)
+    time = animator.frame / lws.fps
     built = {}
     names = []
     for item in lws.items:
-        if "bone" == item.kind and item.id not in bones:
+        if "bone" == item.kind:
             continue
         name = item.name
         ob = None
@@ -426,7 +395,7 @@ def add_items(lws, objects, collection, time):
             # Objects that aren't found get one too, others can be parented to them.
             ob = bpy.data.objects.new(name or "Null", None)
         collection.objects.link(ob)
-        place(ob, item, lws.motion(item, time))
+        place(ob, item, animator.motion(item, animator.frame))
         built[item.id] = (ob, item)
         names.append((ob, name or item.kind.capitalize()))
 
@@ -485,22 +454,45 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
     ]
     try:
         objects = _objects(lws, ch, finder, result)
-        built = add_items(lws, objects, collection, time)
+        solved = solve(lws, frame, use_animation)
+        animator = _animator(lws, frame, solved, collection)
+        built = add_items(lws, objects, collection, animator)
+        rigs = build_rigs(lws, built, collection)
     finally:
         view_layer.active_layer_collection = active
 
-    result.bones = sum("bone" == x.kind for x in lws.items)
+    animator.built, animator.rigs = built, rigs
     result.plugins = sum(
         any("ItemMotionHandler" == p.type and p.enabled for p in x.plugins)
-        for _, x in built.values()
+        for x in lws.items
     )
+    # The bones that something can be parented to, or can look at
+    bones = {id: rig for rig in rigs.values() for id in rig.bones}
     for ob, item in built.values():
         parent = built.get(get_parent(item))
         if parent and parent[0] != ob:
             set_parent(ob, parent[0], parent[1].pivot)
-        target = built.get(item.target)
-        if target and target[0] != ob:
-            add_target(ob, target[0])
+        elif item.parent in bones:
+            bones[item.parent].set_parent(ob, item.parent)
+        rig = rigs.get(item.bones_from or item.id) if "object" == item.kind else None
+        if rig:
+            rig.bind(ob)
+    for item in lws.items:
+        if item.id in bones:
+            rig = bones[item.id]
+            ob = rig.ob.pose.bones[rig.names[item.id]]
+        elif item.id in built:
+            ob = built[item.id][0]
+        else:
+            continue
+        if item.target in bones:
+            rig = bones[item.target]
+            add_target(ob, rig.ob, rig.names[item.target])
+        elif item.target in built and item.target != item.id:
+            add_target(ob, built[item.target][0])
+    for rig in rigs.values():
+        rig.place(animator)
+    for ob, item in built.values():
         if is_hidden(item, time):
             ob.hide_render = True
             ob.hide_set(True)
@@ -511,12 +503,12 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
     meshes = [ob for ob, _ in built.values() if "MESH" == ob.type]
     # The stars around a scene are points. The lights aren't for those.
     middle, radius = get_bounds([ob for ob in meshes if len(ob.data.polygons)])
-    strengths = {}
     for ob, item in built.values():
         if "LIGHT" == ob.type:
             distance = (ob.matrix_world.translation - middle).length
             distance = max(distance, radius / 10)
-            strengths[item.id] = set_light(ob.data, item, lws.version, time, distance)
+            strength = set_light(ob.data, item, lws.version, time, distance)
+            animator.strengths[item.id] = strength
     set_clip_end(built, meshes)
 
     if use_settings:
@@ -529,11 +521,12 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
     if use_animation:
         scene = context.scene
         before = scene.frame_current
-        animator = _animator(lws, built, strengths, collection)
         animate(animator)
+        for rig in rigs.values():
+            rig.animate(animator)
         result.expressions = animator.failed
         start, end = lws.first_frame or 0, lws.last_frame or 0
-        if any(ob.animation_data for ob, _ in built.values()) and end > start:
+        if any(ob.animation_data for ob in collection.objects) and end > start:
             for i in range(SAMPLES):
                 scene.frame_set(start + (end - start) * i // (SAMPLES - 1))
                 set_clip_end(built, meshes)

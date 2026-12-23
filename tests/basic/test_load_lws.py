@@ -226,7 +226,7 @@ def test_hidden(load):
     assert (a.hide_render, b.hide_render) == (True, False)
 
 
-def test_items_on_bones(load, capfd):
+def test_items_on_bones(load):
     path = "LoadObjectLayer 1 Objects/Box.lwo"
     objects = load(
         path,
@@ -243,9 +243,12 @@ def test_items_on_bones(load, capfd):
         motion(0, 0, 3),
         "ParentItem 40000000",
     )
-    assert {ob.name for ob in objects} == {"Box", "Arm", "Hand"}
+    assert {ob.name for ob in objects} == {"Box", "Box Bones", "Hand"}
+    assert (objects["Hand"].parent, objects["Hand"].parent_bone) == (
+        objects["Box Bones"],
+        "Arm",
+    )
     assert is_close(objects["Hand"].matrix_world.translation, (1, 3, 2))
-    assert "2 bones" in capfd.readouterr().out
 
 
 def test_missing_object(load, capfd):

@@ -77,6 +77,7 @@ Choose File > Import > LightWave Scene (.lws), or drag a file into the 3D View. 
 * Nulls, parents, pivots and targets
 * Cameras, with their zoom
 * Lights, with their color, and the cone of spot lights
+* Bones, as an armature for each object that has them. They move the mesh with the weights that LightWave has, from weight maps or the distance to the bones
 * The animation of all of these: position, rotation, scale, zoom, and the color, brightness and cone of lights. An object is hidden while it is fully dissolved
 
 These options are available, the others are the same as for objects:
@@ -91,11 +92,13 @@ The animation has the same keys as in LightWave, with handles that give the same
 
 Expressions become drivers. If they use a slider (a master channel), there is an empty called Sliders with a custom property for each of them. Move these to move the parts that depend on them, for example to turn the nacelles of a ship. If an expression uses something that isn't imported, such as a surface, the keys are used and there is a warning.
 
+Items that get to a goal with inverse kinematics (IK) have a key in each frame, and there is no IK in Blender to change that with. LightWave's own method isn't known, so the angles can be different if there is more than one way to reach the goal.
+
 The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
 
 ## Not supported (yet)
 
-* Bones and IK, movement by plugins, morphs and partly dissolved objects in scenes, the background, fog, and surfaces or displacement that are set in the scene
+* Movement by plugins, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, the background, fog, and surfaces or displacement that are set in the scene
 * Transparency and bump maps, and the glossiness, reflection and other values of the older materials. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 

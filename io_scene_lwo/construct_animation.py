@@ -173,27 +173,27 @@ def get_frames(lws, envelopes):
 
 def animate_rotation(animator, ob, item, get_euler):
     """get_euler is a function that returns the rotation for the angles."""
-    curves = [item.channels.get(i) for i in range(3, 6)]
-    heading, pitch, bank = curves
     if ob.type not in ("CAMERA", "LIGHT"):
-        for index, envelope in enumerate((pitch, bank, heading)):
-            animator.animate(ob, "rotation_euler", index, envelope, -1.0, angle=True)
+        for index, channel in enumerate((4, 5, 3)):
+            animator.animate_channel(ob, "rotation_euler", index, item, channel, -1.0)
         return
-    if not any(animator.is_animated(x) for x in curves):
+    if not any(animator.is_channel_animated(item, x) for x in (3, 4, 5)):
         return
-    if not animator.is_animated(bank) and not (bank and any(k[1] for k in bank.keys)):
+    bank = item.channels.get(5)
+    if not animator.is_channel_animated(item, 5) and not (
+        bank and any(key[1] for key in bank.keys)
+    ):
         half = math.pi / 2
-        animator.animate(ob, "rotation_euler", 0, pitch, -1.0, half, angle=True)
-        animator.animate(ob, "rotation_euler", 2, heading, -1.0, angle=True)
+        animator.animate_channel(ob, "rotation_euler", 0, item, 4, -1.0, half)
+        animator.animate_channel(ob, "rotation_euler", 2, item, 3, -1.0)
         return
 
     # Cameras look in another direction in Blender. With a bank there are no angles
     # that change in the same way as the ones in LightWave.
-    lws = animator.lws
     samples = []
     euler = None
-    for frame in animator.get_frames(curves):
-        euler = get_euler(lws.motion(item, frame / lws.fps)[1], euler)
+    for frame in animator.get_channel_frames(item, (3, 4, 5)):
+        euler = get_euler(animator.motion(item, frame)[1], euler)
         samples.append((frame, tuple(euler)))
     for index in range(3):
         values = [(frame, angles[index]) for frame, angles in samples]
@@ -204,12 +204,12 @@ def animate_item(animator, ob, item, get_euler):
     """Animate the place of an object, relative to its parent."""
     # LightWave has Y up.
     for index, channel in enumerate((0, 2, 1)):
-        animator.animate(ob, "location", index, item.channels.get(channel))
+        animator.animate_channel(ob, "location", index, item, channel)
     animate_rotation(animator, ob, item, get_euler)
     order = (0, 1, 2) if "LIGHT" == ob.type else (0, 2, 1)
     for index, channel in enumerate(order):
         if "CAMERA" != ob.type:
-            animator.animate(ob, "scale", index, item.channels.get(6 + channel))
+            animator.animate_channel(ob, "scale", index, item, 6 + channel)
 
 
 def animate_setting(animator, data, path, item, scale, *keywords):
