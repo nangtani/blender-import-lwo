@@ -19,11 +19,11 @@
 from .gen_material import (
     add_alpha_clips,
     add_reflection_clips,
-    use_alpha_images,
     use_nodes,
     use_old_glossiness,
     use_reflection_images,
     use_stored_paths,
+    use_texture_alpha,
 )
 from .lwo_strut.lwoObject import lwoObject
 
@@ -55,7 +55,7 @@ def read_object(filepath, ch, find_image=None):
         use_nodes(lwo, ch.images)
         # A script can set cancel_search to leave missing images out.
         others = use_reflection_images(lwo, ch.images)
-        others |= use_alpha_images(lwo, ch.images)
+        others |= use_texture_alpha(lwo, ch.images)
         missing = [] if cancel_search else use_stored_paths(lwo)
         if not cancel_search:
             missing = sorted({*missing, *others})

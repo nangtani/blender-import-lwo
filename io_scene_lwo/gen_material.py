@@ -251,7 +251,7 @@ class _layer:
             self.blend_type: str | None = "MIX"
             self.is_alpha = False
             if not self.pattern:
-                # It is still bytes if use_alpha_images hasn't been called.
+                # It is still bytes if use_texture_alpha hasn't been called.
                 alpha = getattr(texture, "alpha", None)
                 self.alpha_image = alpha if isinstance(alpha, str) else None
             self.uvname = ""
@@ -693,7 +693,7 @@ def add_alpha_clips(lwo):
             lwo.clips[texture.alpha] = path
 
 
-def use_alpha_images(lwo, images):
+def use_texture_alpha(lwo, images):
     """Set alpha to the path of the alpha image of each texture, or to None.
 
     Return the names of those that aren't found. images has the path of each clip.
