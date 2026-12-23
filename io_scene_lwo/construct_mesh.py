@@ -24,6 +24,7 @@ import mathutils
 import numpy as np
 
 from .construct_stars import add_attribute, add_modifier, find_stars
+from .construct_uv import add_uv_maps
 from .gen_material import POSITION, get_existing, is_projected, lwo2cycles, scale_bumps
 from .lwo_strut.lwoBase import _obj_surf
 
@@ -356,6 +357,8 @@ def build_layers(lwo, ch, moved=False):
     """
     ob_dict = {}
 
+    # Other objects use the materials that are there already, so those can't change.
+    old_materials = set(bpy.data.materials)
     position_surfs = get_position_surfs(lwo, moved)
     build_materials(lwo, ch, position_surfs)
 
@@ -574,6 +577,11 @@ def build_layers(lwo, ch, moved=False):
         layer_data.surf_tags.clear()
 
         print("done!")
+
+    if ch.projections_to_uv:
+        materials = [x.mat for x in lwo.materials.values()]
+        materials = [x for x in materials if x not in old_materials]
+        add_uv_maps([ob.data for ob, _ in ob_dict.values()], materials)
 
     return ob_dict
 

@@ -34,6 +34,7 @@ These options are available:
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
 * **Triangulate NGons:** splits polygons with more than 4 points into triangles
+* **Projections to UV Maps:** makes UV maps for the images that are projected on the object, see [below](#images)
 
 LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it. After that it looks in the Content Folder. If that isn't set, it uses up to four folders above the object, and the whole project if the object is in a folder with a name like "Objects".
 
@@ -69,6 +70,8 @@ Some things can look different from LightWave:
 * Cubic projections can be turned on the top and bottom of an object
 * Projections use the pivot of a layer as their origin
 * The seam of cylindrical and spherical projections can be at another side
+
+Other programs can't use the projections, so turn on Projections to UV Maps if you want to export the object. The UV maps are called Projection 1, Projection 2 and so on. For planar and cubic projections they give the same result. Images around a cylinder or sphere can be distorted on large polygons, and on those at the ends. An image stays projected, with a warning in the console, if the mesh would get more than 8 UV maps, or if it has to be repeated around the object but not along it. Procedural textures don't get a UV map. Don't combine this with Use Existing Materials, as the meshes that are imported later don't get the UV maps.
 
 Front projections, and images that are missing or that Blender can't open, are added to the material but not connected.
 
