@@ -311,6 +311,7 @@ def build_layers(lwo, ch, moved=False):
             ob.shape_key_add(name="Basis")  # Got to have a Base Shape.
             for morph_key in layer_data.morphs:
                 skey = ob.shape_key_add(name=morph_key)
+                skey.value = 0.0  # New ones are on in Blender 5.2 and later
                 dlist = layer_data.morphs[morph_key]
                 for pdp in dlist:
                     me.shape_keys.key_blocks[skey.name].data[pdp[0]].co = [

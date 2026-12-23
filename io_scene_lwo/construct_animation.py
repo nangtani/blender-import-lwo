@@ -96,6 +96,11 @@ def get_span(keys, i):
 
 def add_curve(data, path, index, envelope, fps, scale=1.0, offset=0.0):
     """Animate a property with an envelope, its values are scaled and moved."""
+    set_curve(add_fcurve(data, path, index), envelope, fps, scale, offset)
+
+
+def set_curve(curve, envelope, fps, scale=1.0, offset=0.0):
+    """Add the keys of an envelope to an empty curve."""
     keys = envelope.keys
     count = len(keys)
     first, last = keys[0], keys[-1]
@@ -130,7 +135,6 @@ def add_curve(data, path, index, envelope, fps, scale=1.0, offset=0.0):
         points[-1] = (*points[-1][:2], "CONSTANT", *points[-1][3:])
         points.append((last[0] * fps + 1, 0.0, "CONSTANT", *flat))
 
-    curve = add_fcurve(data, path, index)
     curve.keyframe_points.add(len(points))
     frame = -math.inf
     for point, (x, y, mode, left, right) in zip(

@@ -31,6 +31,7 @@ from .construct_driver import _animator
 from .construct_follow import FOLLOWER, add_followers, solve_followers
 from .construct_ik import get_parent, rotation, solve, swap
 from .construct_mesh import build_layers
+from .construct_morph import animate_morphs, build_morphs
 from .construct_world import build_world
 from .read_object import read_object
 
@@ -462,6 +463,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
         animator = _animator(lws, frame, solved, collection)
         solve_followers(followers, animator, use_animation)
         built = add_items(lws, objects, collection, animator)
+        morphs = build_morphs(animator, built)
         rigs = build_rigs(lws, built, collection)
     finally:
         view_layer.active_layer_collection = active
@@ -536,6 +538,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
         scene = context.scene
         before = scene.frame_current
         animate(animator)
+        animate_morphs(animator, morphs)
         for rig in rigs.values():
             rig.animate(animator)
         result.expressions = animator.failed
