@@ -254,7 +254,8 @@ def test_maps(path):
             x[:1] + x[2:] for x in expected[0][name]
         }
     found = [tuple(x.color_srgb) for x in ob.data.color_attributes["Colors"].data]
-    assert sorted(found) == pytest.approx(sorted(wanted), abs=0.01)
+    for a, b in zip(sorted(found), sorted(wanted), strict=True):
+        assert a == pytest.approx(b, abs=0.01)
 
 
 def test_shape_keys_with_modifier(path):
@@ -395,7 +396,9 @@ def test_values(path, capfd):
     shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     for name, value in values.items():
         found = shader.inputs[name.replace("_", " ")].default_value
-        assert found[:] if hasattr(found, "__len__") else found == pytest.approx(value)
+        if isinstance(value, tuple):
+            found = tuple(found)
+        assert found == pytest.approx(value)
 
 
 def test_problems(path, capfd):
