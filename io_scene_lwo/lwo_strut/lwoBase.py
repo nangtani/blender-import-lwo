@@ -21,6 +21,7 @@ import struct
 from typing import Any
 
 from .lwoChunk import read_file_chunks, read_string
+from .lwoEnvelope import evaluate
 from .lwoFields import (
     CLIP_FIELDS,
     SURF1_FIELDS,
@@ -191,6 +192,10 @@ class _obj_envelope(_lwo_base):
         self.keys = []
         self.plugins = []  # (name, flags, data)
         self.raw = []
+
+    def evaluate(self, time):
+        """The value at any time, in seconds. Plugins aren't used."""
+        return evaluate(self, time)
 
 
 class _obj_clip(_lwo_base):
