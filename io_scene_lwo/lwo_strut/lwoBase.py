@@ -481,6 +481,7 @@ class _obj_nodeserver(_lwo_base):
         self.name = ""
         self.tag = None
         self.values = {}
+        # Texture layers, by attribute name in LWO3 and by block name in LWO2
         self.textures = {}
         self.image = None  # The texture of an Image or NormalMap node
         self.flags = {}  # Attribute name: flags
