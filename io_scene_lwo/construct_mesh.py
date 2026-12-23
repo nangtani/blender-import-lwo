@@ -111,14 +111,15 @@ def get_surf_names(lwo, layer_data):
     return {lwo.tags[i] for i in layer_data.surf_tags if 0 <= i < len(lwo.tags)}
 
 
-def get_position_surfs(lwo):
+def get_position_surfs(lwo, moved=False):
     """Return the names of the surfaces that need the attribute POSITION.
 
-    Those have projected images, and are used on a layer with a pivot.
+    Those have projected images, and are used on a layer with a pivot. If moved is
+    set, the pivots of the layers will be changed later.
     """
     names = set()
     for layer_data in lwo.layers:
-        if any(layer_data.pivot):
+        if moved or any(layer_data.pivot):
             names |= get_surf_names(lwo, layer_data)
     return {n for n in names if n in lwo.surfs and is_projected(lwo.surfs[n])}
 
@@ -222,11 +223,14 @@ def mark_sharp_edges(bm, angles):
             edge.smooth = edge.calc_face_angle(0.0) <= limit + 1e-4
 
 
-def build_objects(lwo, ch):
-    """Using the gathered data, create the objects."""
-    ob_dict = {}  # Used for the parenting setup.
+def build_layers(lwo, ch, moved=False):
+    """Create an object for each layer, without parents.
 
-    position_surfs = get_position_surfs(lwo)
+    Return {layer index: [object, index of the parent]}.
+    """
+    ob_dict = {}
+
+    position_surfs = get_position_surfs(lwo, moved)
     build_materials(lwo, ch, position_surfs)
 
     # Single layer objects use the object file's name instead.
@@ -380,8 +384,13 @@ def build_objects(lwo, ch):
         # if not 0 == len(ngons):
         # if True:
         if check_ngons:
+            # The stars of a star field are polygons with a single point, Blender
+            # crashes on those. This leaves only the points.
+            if any(len(pol) < 3 for pol in layer_data.pols):
+                me.validate()
+
             bm = bmesh.new()
-            bm.from_mesh(me)  # Causes crashed in star field
+            bm.from_mesh(me)
             if hasattr(bm.faces, "ensure_lookup_table"):
                 bm.faces.ensure_lookup_table()
 
@@ -444,6 +453,13 @@ def build_objects(lwo, ch):
         layer_data.surf_tags.clear()
 
         print("done!")
+
+    return ob_dict
+
+
+def build_objects(lwo, ch):
+    """Using the gathered data, create the objects."""
+    ob_dict = build_layers(lwo, ch)
 
     # With the objects made, setup the parents and re-adjust the locations.
     if len(ob_dict.keys()) > 1:

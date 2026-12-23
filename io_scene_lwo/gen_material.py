@@ -385,11 +385,12 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
         supported = layer.projection in PROJECTIONS or layer.projection == UV_PROJECTION
         if channel == "NORM":
             supported = supported and layer.has_normals
-        # Blender can't open some formats, those would make the surface pink. So do
-        # missing images, but they are connected for when they are found.
-        broken = os.path.isfile(layer.image) and not image.size[0]
+        # Images that are missing, or that Blender can't open, would make the surface
+        # pink. Their nodes are only left to be connected to the shader.
+        broken = not image.size[0]
         if broken or not (supported and layer.blend_type):
             print(f"WARNING: {surf.name}: {image.name} is not connected")
+        if not (supported and layer.blend_type):
             texture = tree.nodes.new("ShaderNodeTexImage")
             texture.image = image
             rows.append([texture])
@@ -404,8 +405,13 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
             color = (*[socket.default_value] * 3, 1.0)
         else:
             color = socket.default_value
-        output, row = add_layer(tree, layer, image, output, color, has_pivot)
+        result, row = add_layer(tree, layer, image, output, color, has_pivot)
         rows.append(row)
+        if broken:
+            if channel == "NORM":
+                row.append(add_normal_map(tree, layer, result))
+            continue
+        output = result
         top = layer, row
     if top is not None:
         if channel == "NORM":
