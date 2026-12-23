@@ -17,6 +17,7 @@
 # ##### END GPL LICENSE BLOCK #####
 
 import copy
+import math
 import os
 import re
 from collections.abc import Callable
@@ -36,12 +37,14 @@ class _material:
         "name",
         "mat",
         "smooth",
+        "bumps",
     )
 
     def __init__(self, name=None):
         self.name = name
         self.mat = None
         self.smooth = False
+        self.bumps = []  # The Bump nodes that scale_bumps still has to set
 
 
 def get_existing(surf, use_existing_materials):
@@ -106,6 +109,9 @@ BLEND_TYPES = {
     7: "ADD",
 }
 
+# This opacity type cuts out the layer below it, which only shows where it is white.
+ALPHA = 5
+
 # The channels with images that are used: the input of Blender's Principled BSDF,
 # and if the image has colors. The others have values, which aren't converted.
 CHANNELS = {
@@ -121,6 +127,20 @@ PRINCIPLED_CHANNELS = {
     "LUMI": ("Emission Strength", False),
 }
 
+# The channels of the older materials, in LWOB and LWO2 files. Those without an input
+# are values that need another node, add_surface_images has them.
+SURFACE_CHANNELS: dict[str, tuple[str | None, bool]] = {
+    "SPEC": ("Specular IOR Level", False),
+    "LUMI": ("Emission Strength", False),
+    "GLOS": (None, False),
+    "BUMP": (None, False),
+    "DIFF": (None, False),
+}
+
+# How high the bumps of an image are, as a part of its size on the object. That
+# isn't known for LightWave, this is what looks right.
+BUMP_HEIGHT = 0.002
+
 # The color of a normal map where it doesn't change the normal.
 FLAT_NORMAL: tuple[float, ...] = (0.5, 0.5, 1.0, 1.0)
 
@@ -131,11 +151,15 @@ NODE_HEIGHT = 300
 NODE_HEIGHTS = {"MAPPING": 450}
 
 # The inputs of the Surface node in LWO2 files.
-SURFACE_INPUTS = {"Color": "COLR", "Normal": "NORM", "Diffuse": "Diffuse"}
-
-# The Principled BSDF doesn't have a diffuse value, the color is multiplied by it.
-# This isn't DIFF, the textures of the surface itself don't use it yet.
-NODE_CHANNELS = {"Diffuse": (None, False)}
+SURFACE_INPUTS = {
+    "Color": "COLR",
+    "Normal": "NORM",
+    "Specular": "SPEC",
+    "Luminosity": "LUMI",
+    "Glossiness": "GLOS",
+    "Bump": "BUMP",
+    "Diffuse": "DIFF",
+}
 
 # The noise nodes: the names of their settings for the contrast between the small
 # and the large parts, and for the number of sizes.
@@ -157,6 +181,9 @@ class _layer:
         self.output = getattr(texture, "output", None)
         self.background = settings.get("IBGC")
         self.strength = settings.get("IBMP", (1.0,))[0]
+        # How high the bumps are, textures of the surface have their own setting.
+        amplitude = getattr(texture, "tamp", None)
+        self.amplitude = self.strength if amplitude is None else amplitude
         self.gradient = settings.get("gradient")  # Only from find_mixed_image
         self.inverted = any(settings.get(k) for k in ("IINX", "IINY", "IINZ"))
         # The normal of an Image node is made from its bumps, only a NormalMap
@@ -168,6 +195,7 @@ class _layer:
             self.axis = 0 if flags & 1 else 1 if flags & 2 else 2
             self.negative = flags & 16
             self.blend_type: str | None = "MIX"
+            self.is_alpha = False
             self.uvname = ""
             self.center = getattr(texture, "cntr", None) or (0.0, 0.0, 0.0)
             self.size = getattr(texture, "size", None) or (1.0, 1.0, 1.0)
@@ -178,6 +206,7 @@ class _layer:
             self.axis = texture.axis
             self.negative = texture.nega
             self.blend_type = BLEND_TYPES.get(texture.opactype)
+            self.is_alpha = texture.opactype == ALPHA
             # Without a name it is the default of lwo_strut, not a map.
             self.uvname = texture.uvname if texture.uvname != "UVMap" else ""
             self.center = position.cntr[:3]
@@ -208,8 +237,9 @@ def get_layers(surf, channel):
         texture
         for textures in surf.textures.values()
         for texture in textures
-        if texture.channel == channel
-        and texture.image is not None
+        if texture.channel == channel and texture.image is not None
+        # A procedural texture has the number of a clip too, but doesn't use it.
+        and getattr(texture, "type", "IMAP") == "IMAP"
         and getattr(texture, "enab", True)
     ]
     textures.sort(key=lambda texture: getattr(texture, "ordinal", None) or b"")
@@ -336,6 +366,20 @@ def find_noise(node):
     return texture
 
 
+def skip_invert(surf, node, output):
+    """Return the node that is connected to an Invert node, instead of that one.
+
+    With it are the name of its output, and whether there was an Invert node.
+    """
+    links = [k for k in surf.nodes.connections if k.name == node.tag.name]
+    if node.name != "Invert" or [link.inputname for link in links] != ["In"]:
+        return node, output, False
+    below = surf.nodes.find(links[0].inputnodename)
+    if below is None:
+        return node, output, False
+    return below, links[0].inputoutputname, True
+
+
 def use_nodes(lwo, images):
     """Use the nodes that are connected to a surface in LWO2 files.
 
@@ -351,16 +395,24 @@ def use_nodes(lwo, images):
             node = surf.nodes.find(link.inputnodename)
             if "Surface" != link.name or not channel or not node:
                 continue
-            if node.image:
+            output, inverted = link.inputoutputname, False
+            if channel in SURFACE_CHANNELS:
+                # The node replaces the images, also when it can't be used.
+                surf.textures[channel] = []
+                node, output, inverted = skip_invert(surf, node, output)
+            if node.image and not (channel == "BUMP" and "IINX" in node.image.settings):
                 texture = copy.copy(node.image)
                 texture.channel = channel
-                texture.output = link.inputoutputname
+                texture.output = output
+                texture.nega = bool(texture.nega) != inverted
                 texture.image = images.get(texture.clipid)
                 surf.textures[channel] = [texture]
-            elif channel == "Diffuse":
+            elif channel in SURFACE_CHANNELS and channel != "DIFF":
+                print(f"WARNING: {surf.name}: a {node.name} node is not used")
+            elif channel == "DIFF":
                 links = [k for k in surf.nodes.connections if k.name == node.tag.name]
-                noise = None if links else find_noise(node)
-                if noise and link.inputoutputname == "Color":
+                noise = None if links or inverted else find_noise(node)
+                if noise and output == "Color":
                     noise.channel = channel
                     surf.textures[channel] = [noise]
                 else:
@@ -386,7 +438,9 @@ def use_stored_paths(lwo):
         for textures in surf.textures.values():
             for texture in textures:
                 path = lwo.clips.get(texture.clipid)
-                if texture.channel in channels and texture.image is None and path:
+                is_image = getattr(texture, "type", "IMAP") == "IMAP"
+                used = is_image and texture.channel in channels
+                if used and texture.image is None and path:
                     texture.image = path.replace("\\", "/")
                     names.add(os.path.basename(texture.image))
     return sorted(names)
@@ -484,12 +538,13 @@ def add_gradient(tree, gradient, output):
     return output, [ramp, mix]
 
 
-def add_layer(tree, layer, image, below, color, has_pivot):
-    """Add the nodes of an image, and return the output with the color.
+def is_placed(layer):
+    """Return whether Blender can place an image like LightWave does."""
+    return layer.projection in PROJECTIONS or layer.projection == UV_PROJECTION
 
-    below is the output of the layer under this one. If there isn't one, the
-    image goes on top of the color.
-    """
+
+def add_image(tree, layer, image, has_pivot):
+    """Add the nodes of an image, and return the image node and the output."""
     texture = tree.nodes.new("ShaderNodeTexImage")
     texture.image = image
     texture.extension = EXTENSIONS.get(layer.wrap, "REPEAT")
@@ -524,25 +579,45 @@ def add_layer(tree, layer, image, below, color, has_pivot):
         output = invert.outputs["Color"]
         row.append(invert)
 
+    return texture, output, row
+
+
+def add_layer(tree, layer, image, below, color, has_pivot, mask=None):
+    """Add the nodes of an image, and return the output with the color.
+
+    below is the output of the layer under this one. If there isn't one, the
+    image goes on top of the color. mask is an output that is 0 where the image
+    is cut out.
+    """
+    texture, output, row = add_image(tree, layer, image, has_pivot)
     if layer.gradient:
         output, nodes = add_gradient(tree, layer.gradient, output)
         row += nodes
 
     # What is below shows around an image that isn't repeated.
     clip = texture.extension == "CLIP"
-    if layer.blend_type != "MIX" or layer.opacity < 1.0 or clip:
+    if layer.blend_type != "MIX" or layer.opacity != 1.0 or clip or mask:
         mix = tree.nodes.new("ShaderNodeMix")
         mix.data_type = "RGBA"
         mix.blend_type = layer.blend_type
+        # A value can be more than 100%, luminosity often is.
+        mix.clamp_factor = layer.opacity <= 1.0
         factor = mix.inputs[0]
         factor.default_value = layer.opacity
-        if clip:
+        opacity = None
+        for shown in (texture.outputs["Alpha"] if clip else None, mask):
+            if shown is None:
+                continue
             alpha = tree.nodes.new("ShaderNodeMath")
             alpha.operation = "MULTIPLY"
             alpha.inputs[1].default_value = layer.opacity
-            tree.links.new(texture.outputs["Alpha"], alpha.inputs[0])
-            tree.links.new(alpha.outputs[0], factor)
+            if opacity is not None:
+                tree.links.new(opacity, alpha.inputs[1])
+            tree.links.new(shown, alpha.inputs[0])
+            opacity = alpha.outputs[0]
             row.append(alpha)
+        if opacity is not None:
+            tree.links.new(opacity, factor)
         a, b = (i for i in mix.inputs if i.type == "RGBA")
         a.default_value = color
         if below is not None:
@@ -563,18 +638,29 @@ def add_normal_map(tree, layer, output):
     return normal_map
 
 
-def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
+def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot, value=None):
     """Connect the images on a channel of a surface to an input of the shader.
 
-    Return a list with the nodes of each image, the lowest one first.
+    They go on top of the value, or of what the input already has. Return a list
+    with the nodes of each image, the lowest one first.
     """
     output = None
     rows = []
     top = None
-    for layer in get_layers(surf, channel):
+    layers = get_layers(surf, channel)
+    masks = {}  # The Alpha layer that is on top of a layer
+    for layer, above in zip(layers, layers[1:], strict=False):
+        if above.is_alpha and layer.blend_type and is_placed(above):
+            if load_image(above.image, False).size[0]:
+                masks[layer] = above
+    for layer in layers:
+        if layer in masks.values():
+            continue
+        if has_colors:
+            layer.opacity = min(layer.opacity, 1.0)
         # The brightness of an image with a gradient is a value, not a color.
         image = load_image(layer.image, has_colors and not layer.gradient)
-        supported = layer.projection in PROJECTIONS or layer.projection == UV_PROJECTION
+        supported = is_placed(layer)
         if channel == "NORM":
             supported = supported and layer.has_normals
         # Images that are missing, or that Blender can't open, would make the surface
@@ -593,11 +679,20 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
                 print(f"WARNING: {surf.name}: {image.name} is not inverted")
         elif layer.background:
             color = (*layer.background, 1.0)
+        elif value is not None:
+            color = (value, value, value, 1.0)
         elif socket.type == "VALUE":
             color = (*[socket.default_value] * 3, 1.0)
         else:
             color = socket.default_value
-        result, row = add_layer(tree, layer, image, output, color, has_pivot)
+        mask = None
+        if layer in masks:
+            above = masks[layer]
+            _, mask, row = add_image(
+                tree, above, load_image(above.image, False), has_pivot
+            )
+            rows.append(row)
+        result, row = add_layer(tree, layer, image, output, color, has_pivot, mask)
         rows.append(row)
         if broken:
             if channel == "NORM":
@@ -652,21 +747,126 @@ def add_noise(tree, texture, socket, has_pivot):
     return [*row, noise, opacity, mix]
 
 
+def add_glossiness(tree, surf, shader, has_pivot):
+    """Use the images on the glossiness of a surface as roughness.
+
+    LightWave's highlight has the exponent 2 ** (10 * glossiness + 2), a roughness
+    of (2 / (exponent + 2)) ** (1 / 4) has about the same size. Without that + 2,
+    which only matters for the lowest values, it is 2 ** (-(10 * glossiness + 1) / 4).
+    """
+    power = tree.nodes.new("ShaderNodeMath")
+    power.operation = "POWER"
+    power.inputs[0].default_value = 2**-2.5
+    socket = power.inputs[1]
+    rows = add_channel_images(tree, surf, "GLOS", socket, False, has_pivot, surf.glos)
+    if not socket.is_linked:
+        tree.nodes.remove(power)
+        return rows
+    scale = tree.nodes.new("ShaderNodeMath")
+    scale.operation = "MULTIPLY"
+    scale.inputs[1].default_value = 2**-0.25
+    tree.links.new(power.outputs[0], scale.inputs[0])
+    tree.links.new(scale.outputs[0], shader.inputs["Roughness"])
+    rows[-1] += [power, scale]
+    return rows
+
+
+def add_bumps(tree, surf, shader, has_pivot):
+    """Use the images on the bump channel of a surface, on top of a normal map.
+
+    Return the nodes of each image, and a list with the Bump node and the name of
+    its UV map if scale_bumps has to set how high the bumps are.
+    """
+    bump = tree.nodes.new("ShaderNodeBump")
+    socket = bump.inputs["Height"]
+    rows = add_channel_images(tree, surf, "BUMP", socket, False, has_pivot, 0.0)
+    if not socket.is_linked:
+        tree.nodes.remove(bump)
+        return rows, []
+    layers = get_layers(surf, "BUMP")
+    layer = [x for x in layers if x.blend_type and is_placed(x)][-1]
+    height = BUMP_HEIGHT * layer.amplitude * surf.bump
+    bump.invert = height < 0.0
+    unknown = []
+    if layer.projection in PROJECTIONS:
+        height *= max(abs(size) for size in layer.size) or 1.0
+    else:
+        unknown.append((bump, layer.uvname))
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = abs(height)
+    normal = shader.inputs["Normal"]
+    if normal.is_linked:
+        tree.links.new(normal.links[0].from_socket, bump.inputs["Normal"])
+    tree.links.new(bump.outputs["Normal"], normal)
+    rows[-1].append(bump)
+    return rows, unknown
+
+
+def scale_bumps(material, me, index):
+    """Set how high the bumps are of images that a UV map places on a mesh.
+
+    That depends on the size of the images on the object. index is the slot of the
+    material. The first mesh that has the material and the UV map is used.
+    """
+    unknown = []
+    for bump, uvname in material.bumps:
+        uvs = me.uv_layers.get(uvname) if uvname else me.uv_layers.active
+        area = uv_area = 0.0
+        for polygon in me.polygons if uvs else ():
+            if polygon.material_index != index:
+                continue
+            points = [uvs.data[i].uv for i in polygon.loop_indices]
+            pairs = zip(points, points[1:] + points[:1], strict=True)
+            uv_area += abs(sum(a.cross(b) for a, b in pairs)) / 2
+            area += polygon.area
+        if uv_area and area:
+            bump.inputs["Distance"].default_value *= math.sqrt(area / uv_area)
+        else:
+            unknown.append((bump, uvname))
+    material.bumps = unknown
+
+
+def add_surface_images(tree, surf, shader, has_pivot):
+    """Connect the images that only the older materials have.
+
+    Return the nodes of each image, and the bumps as add_bumps does.
+    """
+    rows = []
+    for channel, value in (("SPEC", surf.spec), ("LUMI", surf.lumi)):
+        socket = shader.inputs[SURFACE_CHANNELS[channel][0]]
+        rows += reversed(
+            add_channel_images(tree, surf, channel, socket, False, has_pivot, value)
+        )
+    # The light has the color of the surface, without the diffuse value.
+    if shader.inputs["Emission Strength"].is_linked:
+        base, emission = shader.inputs["Base Color"], shader.inputs["Emission Color"]
+        emission.default_value = (*tuple(base.default_value)[:3], 1.0)
+        if base.is_linked:
+            tree.links.new(base.links[0].from_socket, emission)
+    rows += reversed(add_glossiness(tree, surf, shader, has_pivot))
+    bump_rows, bumps = add_bumps(tree, surf, shader, has_pivot)
+    rows += reversed(bump_rows)
+    rows += reversed(add_diffuse(tree, surf, shader, has_pivot))
+    return rows, bumps
+
+
 def add_diffuse(tree, surf, shader, has_pivot):
     """Multiply the color by the image or noise on the diffuse value of a surface.
 
-    Return a list with the nodes of each image, as add_channel_images does.
+    The Principled BSDF doesn't have a diffuse value. Return a list with the nodes
+    of each image, as add_channel_images does.
     """
     base = shader.inputs["Base Color"]
     value = tree.nodes.new("ShaderNodeRGBToBW")
-    value.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-    noise = get_noise(surf, "Diffuse")
+    socket = value.inputs["Color"]
+    noise = get_noise(surf, "DIFF")
     if noise:
-        rows = [add_noise(tree, noise, value.inputs["Color"], has_pivot)]
+        rows = [add_noise(tree, noise, socket, has_pivot)]
     else:
-        socket = value.inputs["Color"]
-        rows = add_channel_images(tree, surf, "Diffuse", socket, False, has_pivot)
-    if not value.inputs["Color"].is_linked:
+        rows = add_channel_images(
+            tree, surf, "DIFF", socket, False, has_pivot, surf.diff
+        )
+    if not socket.is_linked:
         tree.nodes.remove(value)
         return rows
 
@@ -713,8 +913,8 @@ def set_principled(surf, shader):
 # sets the values that aren't images, besides the color. To add another kind, such
 # as that of another renderer, get_kind has to return it.
 TRANSLATIONS: dict[str, tuple[dict, Callable | None]] = {
-    "Surface": (CHANNELS, None),
-    "Nodes": (CHANNELS | NODE_CHANNELS, None),  # After use_nodes
+    "Surface": (CHANNELS | SURFACE_CHANNELS, None),
+    "Nodes": (CHANNELS | SURFACE_CHANNELS, None),  # After use_nodes
     "Material": (CHANNELS, set_material),
     "Principled": (CHANNELS | PRINCIPLED_CHANNELS, set_principled),
 }
@@ -750,14 +950,17 @@ def lwo2cycles(surf_data, has_pivot=False):
         set_other_values(surf_data, d)
 
     rows = []
+    older = SURFACE_CHANNELS.keys() <= channels.keys()
     for channel, (name, has_colors) in channels.items():
-        if channel == "Diffuse":  # The color is before this one
-            rows += reversed(add_diffuse(tree, surf_data, d, has_pivot))
+        if older and channel in SURFACE_CHANNELS:
             continue
         socket = d.inputs[name]
         rows += reversed(
             add_channel_images(tree, surf_data, channel, socket, has_colors, has_pivot)
         )
+    if older:  # These need the color and the normal
+        surface_rows, m.bumps = add_surface_images(tree, surf_data, d, has_pivot)
+        rows += surface_rows
 
     place_nodes(d, rows)
 
