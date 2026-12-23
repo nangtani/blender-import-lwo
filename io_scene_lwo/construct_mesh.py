@@ -21,7 +21,9 @@ import math
 import bmesh
 import bpy
 import mathutils
+import numpy as np
 
+from .construct_stars import add_attribute, add_modifier, find_stars
 from .gen_material import POSITION, get_existing, is_projected, lwo2cycles, scale_bumps
 from .lwo_strut.lwoBase import _obj_surf
 
@@ -179,6 +181,78 @@ def collapse_repeated_points(pols):
             pols[i] = pnts
 
 
+def find_same_place(me):
+    """Return lists of the polygons that have points at exactly the same places."""
+    points = np.empty(3 * len(me.vertices), np.float32)
+    me.vertices.foreach_get("co", points)
+    points += 0.0  # There is a negative zero too
+    _, places = np.unique(points.reshape(-1, 3), axis=0, return_inverse=True)
+    places = places.ravel()
+    if not len(places) or places.max() + 1 == len(places):
+        return []  # Blender removes the ones that use the same points
+
+    corners = np.empty(len(me.loops), np.int32)
+    me.loops.foreach_get("vertex_index", corners)
+    starts = np.empty(len(me.polygons), np.int32)
+    me.polygons.foreach_get("loop_start", starts)
+    # The sum doesn't depend on the order, so that is the same for both sides.
+    numbers = np.random.default_rng(0).integers(
+        2**63, size=len(places), dtype=np.uint64
+    )
+    sums = np.add.reduceat(numbers[places[corners]], starts) if len(starts) else starts
+    order = np.argsort(sums, kind="stable")
+    first = np.flatnonzero(np.diff(sums[order], prepend=~sums[order[:1]]))
+    counts = np.diff(first, append=len(order))
+    return [
+        order[start : start + count].tolist()
+        for start, count in zip(first[counts > 1], counts[counts > 1], strict=True)
+    ]
+
+
+def remove_doubles(bm, groups):
+    """Remove the polygons that are the same as another one, or its other side.
+
+    LightWave only shows the front of a polygon, so objects often have a second one for
+    the back. Blender shows both sides, and the two would be in each other's shadow in
+    Cycles. The ones with another surface, or that a map can make different, stay. So
+    do the points, as other things have their numbers.
+    """
+    loops = bm.loops.layers
+    weights = list(bm.verts.layers.deform)
+    shapes = list(bm.verts.layers.shape)
+
+    def describe(face):
+        return face.material_index, frozenset(
+            (
+                *(
+                    tuple(round(x, 5) + 0.0 for x in loop[layer].uv)
+                    for layer in loops.uv
+                ),
+                *(tuple(loop[x]) for x in (*loops.color, *loops.float_color)),
+                *(tuple(sorted(loop.vert[x].items())) for x in weights),
+                *(tuple(y + 0.0 for y in loop.vert[x]) for x in shapes),
+                *(x + 0.0 for x in loop.vert.co),
+            )
+            for loop in face.loops
+        )
+
+    doubles = []
+    for group in groups:
+        found = set()
+        for index in group:
+            description = describe(bm.faces[index])
+            if description in found:
+                doubles.append(bm.faces[index])
+            found.add(description)
+    for face in doubles:
+        edges = list(face.edges)
+        bm.faces.remove(face)
+        for edge in edges:
+            if not edge.link_faces:
+                bm.edges.remove(edge)
+    return len(doubles)
+
+
 def apply_vertex_normals(me, vnorms):
     """Set custom normals from a map of vertex index to normal."""
     # Modo mirrors the normals it exports, but not the points: Z in the file, Y
@@ -245,6 +319,7 @@ def build_layers(lwo, ch, moved=False):
         bpy.ops.object.mode_set(mode="OBJECT")
 
     for layer_data in lwo.layers:
+        stars = find_stars(layer_data, get_surf_tags(layer_data))
         collapse_repeated_points(layer_data.pols)
 
         me = bpy.data.meshes.new(layer_data.name)
@@ -397,6 +472,8 @@ def build_layers(lwo, ch, moved=False):
             bm.from_mesh(me)
             if hasattr(bm.faces, "ensure_lookup_table"):
                 bm.faces.ensure_lookup_table()
+            doubles = remove_doubles(bm, find_same_place(me))
+            print(f"{doubles} doubled polygons")
 
             faces = []
             for face in bm.faces:
@@ -434,6 +511,10 @@ def build_layers(lwo, ch, moved=False):
         if add_subd:
             # There is a single angle here for all of the surfaces.
             modifier.split_angle = min(max(angles, default=0.0), math.pi)
+
+        if stars:
+            add_attribute(me, stars)
+            add_modifier(ob)
 
         # Should we build an armature from the embedded rig?
         if len(layer_data.bones) > 0 and ch.skel_to_arm:
