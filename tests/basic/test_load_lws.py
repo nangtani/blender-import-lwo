@@ -11,6 +11,7 @@ from mathutils import Vector
 
 BOX = "tests/basic/src/LWO2/box/box0.lwo"
 UV_BOX = "tests/basic/src/LWO2/box/box1-uv.lwo"
+NGON = "tests/basic/src/LWO2/ngon/ngon0.lwo"
 
 
 def motion(*values):
@@ -70,6 +71,15 @@ def test_shared_mesh(load):
     assert a.data.users == 2
     assert [ob for ob in bpy.data.objects if ob.name.startswith("Box")] == [a, b]
     assert {a.name, b.name} == {"Box", "Box.001"}
+
+
+@pytest.mark.parametrize("triangulate, size", [(False, 143), (True, 3)])
+def test_ngons(load, tmp_path, triangulate, size):
+    shutil.copy(NGON, tmp_path / "Objects" / "NGon.lwo")
+    path = "LoadObjectLayer 1 Objects/NGon.lwo"
+    (ob,) = load(path, motion(), TRIANGULATE_NGONS=triangulate)
+    assert max(len(polygon.vertices) for polygon in ob.data.polygons) <= size
+    assert (len(ob.data.polygons) < 10) != triangulate
 
 
 def test_parent_and_pivots(load):

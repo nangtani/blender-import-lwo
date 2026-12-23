@@ -31,9 +31,8 @@
 #
 #
 # Notes:
-# NGons, polygons with more than 4 points are supported, but are
-# added (as triangles) after the vertex maps have been applied. Thus they
-# won't contain all the vertex data that the original ngon had.
+# NGons, polygons with more than 4 points, are supported. Blender can't have
+# holes in them, so those are cut into more than one polygon.
 #
 # Blender is limited to only 8 UV Texture and 8 Vertex Color maps,
 # thus only the first 8 of each can be imported.
@@ -80,6 +79,7 @@ class _choices:
         "load_hidden",
         "skel_to_arm",
         "use_existing_materials",
+        "triangulate_ngons",
         "search_paths",
         "cancel_search",
         "images",
@@ -92,11 +92,13 @@ class _choices:
         LOAD_HIDDEN=False,
         SKEL_TO_ARM=True,
         USE_EXISTING_MATERIALS=False,
+        TRIANGULATE_NGONS=False,
     ):
         self.add_subd_mod = ADD_SUBD_MOD
         self.load_hidden = LOAD_HIDDEN
         self.skel_to_arm = SKEL_TO_ARM
         self.use_existing_materials = USE_EXISTING_MATERIALS
+        self.triangulate_ngons = TRIANGULATE_NGONS
         self.search_paths = []
         self.cancel_search = False
         self.images = {}
@@ -151,6 +153,11 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         description="Use existing materials if a material by that name already exists",
         default=False,
     )
+    TRIANGULATE_NGONS: BoolProperty(
+        name="Triangulate NGons",
+        description="Split polygons with more than 4 points into triangles",
+        default=False,
+    )
 
     def invoke(self, context, event):  # gui: no cover
         # This only asks for the options if the file was dropped into Blender.
@@ -163,6 +170,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         ch.load_hidden = self.LOAD_HIDDEN
         ch.skel_to_arm = self.SKEL_TO_ARM
         ch.use_existing_materials = self.USE_EXISTING_MATERIALS
+        ch.triangulate_ngons = self.TRIANGULATE_NGONS
         ch.images = {}
         folder = bpy.path.abspath(self.CONTENT_FOLDER)
         if folder and not os.path.isdir(folder):
@@ -257,13 +265,24 @@ class IMPORT_OT_lws(Operator, ImportHelper):
         description="Use existing materials if a material by that name already exists",
         default=False,
     )
+    TRIANGULATE_NGONS: BoolProperty(
+        name="Triangulate NGons",
+        description="Split polygons with more than 4 points into triangles",
+        default=False,
+    )
 
     def invoke(self, context, event):  # gui: no cover
         return self.invoke_popup(context, confirm_text="Import LWS")
 
     def execute(self, context):
         # A copy, as the settings for LWO files are kept.
-        ch = _choices(self.ADD_SUBD_MOD, True, False, self.USE_EXISTING_MATERIALS)
+        ch = _choices(
+            self.ADD_SUBD_MOD,
+            True,
+            False,
+            self.USE_EXISTING_MATERIALS,
+            self.TRIANGULATE_NGONS,
+        )
         folder = bpy.path.abspath(self.CONTENT_FOLDER)
         if folder and not os.path.isdir(folder):
             self.report({"ERROR"}, f"Content folder not found: {folder}")

@@ -33,6 +33,7 @@ These options are available:
 * **Load Hidden Layers:** also imports the layers that are hidden in the file
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
+* **Triangulate NGons:** splits polygons with more than 4 points into triangles
 
 LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it. After that it looks in the Content Folder. If that isn't set, it uses up to four folders above the object, and the whole project if the object is in a folder with a name like "Objects".
 
@@ -41,7 +42,7 @@ If some images aren't found, the import goes on without them and shows a warning
 ## What is imported
 
 * Layers, with their names, pivots and parents
-* Polygons, including keyhole NGONs. Polygons with more than 4 points are split into triangles
+* Polygons, including NGons. Blender can't have holes in a polygon, so the ones with holes are cut into a few polygons
 * UV maps, vertex colors, weight maps, morphs, edge weights and vertex normals
 * Polygons that are in a file twice at the same place, for example to have a back, are imported once if nothing about them is different. Cycles would render them black
 * Subpatches and skelegons
