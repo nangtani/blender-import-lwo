@@ -124,7 +124,7 @@ def find_shader(tree):
         for socket in node.inputs:
             if socket.is_linked and socket.type == "SHADER":
                 nodes.append(socket.links[0].from_node)
-    for kind in ("BSDF_PRINCIPLED", "BSDF_DIFFUSE", "EMISSION"):
+    for kind in ("BSDF_PRINCIPLED", "BSDF_GLASS", "BSDF_DIFFUSE", "EMISSION"):
         for node in seen:
             if node.type == kind:
                 others = [x for x in seen if x != node and x.type.startswith("BSDF")]
@@ -155,6 +155,11 @@ class SurfaceBuilder:
         elif shader.type == "BSDF_PRINCIPLED":
             self.add_principled(shader)
             self.add_reflection(others)
+        elif shader.type == "BSDF_GLASS":
+            self.add_color(shader.inputs["Color"])
+            self.add_bumps(shader.inputs["Normal"])
+            surf.tran, surf.rind = 1.0, shader.inputs["IOR"].default_value
+            surf.glos = get_glossiness(shader.inputs["Roughness"].default_value)
         elif shader.type == "BSDF_DIFFUSE":
             self.add_color(shader.inputs["Color"])
             self.add_bumps(shader.inputs["Normal"])
@@ -222,13 +227,25 @@ class SurfaceBuilder:
         if not base.is_linked and not any(tuple(base.default_value)[:3]):
             self.add_color(color)
             surf.diff = 0.0
-        elif color.is_linked and base.is_linked:
+        elif color.is_linked:
             a, b = find_image(color), find_image(base)
             if a and b and a.node == b.node:
                 return
-            if color.links[0].from_socket != base.links[0].from_socket:
-                self.warn("the color of emission")
-        elif color.is_linked or base.is_linked:
+            if (
+                base.is_linked
+                and color.links[0].from_socket == base.links[0].from_socket
+            ):
+                return
+            self.warn("the color of emission")
+            if strength.is_linked:
+                return
+            # The image says where the light is, without it everything would be lit.
+            surf.lumi = 0.0
+            texture = self.add_image("LUMI", color)
+            if texture:
+                texture.opac = strength.default_value
+        elif base.is_linked:
+            surf.lumi *= max(light)
             self.warn("the color of emission")
         else:
             # The diffuse value can make the color itself darker than the light.

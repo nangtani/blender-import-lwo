@@ -401,6 +401,49 @@ def test_values(path, capfd):
         assert found == pytest.approx(value)
 
 
+def test_glowing_image(path, capfd):
+    """Only the parts that the image lights up give light."""
+    ob = add_mesh()
+    tree, shader = add_material(ob, Emission_Strength=1.5)
+    color, light = add_image(tree), add_image(tree)
+    light.image = light.image.copy()
+    tree.links.new(color.outputs[0], shader.inputs["Base Color"])
+    tree.links.new(light.outputs[0], shader.inputs["Emission Color"])
+    export(path)
+    assert "the color of emission (Paint)" in capfd.readouterr().out
+    surf = read(path).surfs["Paint"]
+    assert surf.lumi == 0.0
+    textures = {t.channel: t for t in surf.texture_blocks}
+    assert set(textures) == {"COLR", "LUMI"}
+    assert textures["LUMI"].opac == 1.5
+
+    # The same image for both is what a surface does by itself.
+    tree.links.new(color.outputs[0], shader.inputs["Emission Color"])
+    export(path)
+    assert "not or partly" not in capfd.readouterr().out
+    assert read(path).surfs["Paint"].lumi == 1.5
+
+    # A texture that can't be exported doesn't make everything glow.
+    noise = tree.nodes.new("ShaderNodeTexNoise")
+    tree.links.new(noise.outputs[0], shader.inputs["Emission Color"])
+    export(path)
+    assert read(path).surfs["Paint"].lumi == 0.0
+
+
+def test_glass(path, capfd):
+    ob = add_mesh()
+    tree, shader = add_material(ob)
+    glass = tree.nodes.new("ShaderNodeBsdfGlass")
+    glass.inputs["Color"].default_value = (0.5, 0.75, 1.0, 1.0)
+    glass.inputs["IOR"].default_value = 1.25
+    output = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
+    tree.links.new(glass.outputs[0], output.inputs["Surface"])
+    export(path)
+    assert "not or partly" not in capfd.readouterr().out
+    surf = read(path).surfs["Paint"]
+    assert (tuple(surf.colr), surf.tran, surf.rind) == ((0.5, 0.75, 1.0), 1.0, 1.25)
+
+
 def test_problems(path, capfd):
     ob = add_mesh()
     tree, shader = add_material(ob, Metallic=1.0)
