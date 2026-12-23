@@ -385,6 +385,71 @@ def test_node_that_is_not_used(folder, capfd):
     assert "paint: a Mixer node is not used" in capfd.readouterr().out
 
 
+def import_mixer(path, mode=0, output="Color"):
+    """Import a Mixer node with an image, that has a Gradient node."""
+    w = Writer(b"LWO2")
+    keys = b"".join(
+        w.number(b"CINP", 0)
+        + w.setting(b"CKPS", position)
+        + w.setting(b"CKCL", *color)
+        + w.setting(b"CKAL", alpha)
+        for position, color, alpha in (
+            (0.75, (0.0, 0.5, 1.0), 0.25),
+            (0.25, (1.0, 0.5, 0.0), 1.0),
+        )
+    )
+    gradient = w.setting(b"CKBG", 0.5, 0.25, 0.0) + w.block(b"CKEY", keys)
+    mixer = [
+        w.setting(b"MBGC", 0.25, 0.5, 0.75),
+        w.setting(b"MOPC", 0.5),
+        w.number(b"MMOD", mode),
+    ]
+    nodes = [
+        w.node("Image", "A", w.image("color.png")),
+        w.node("Gradient", "B", gradient),
+        w.node("Mixer", "C", b"".join(mixer)),
+    ]
+    links = [
+        w.link("A", output, "B", "Input"),
+        w.link("B", "Color", "C", "Fg Color"),
+        w.link("C", "Color", "Surface", "Color"),
+    ]
+    w.write(path, nodes, links)
+    return import_shader(path)
+
+
+def test_image_with_gradient_in_mixer_node(folder):
+    shader = import_mixer(folder / "mixer.lwo")
+    mix = source(shader.inputs["Base Color"])
+    below, above = (i for i in mix.inputs if i.type == "RGBA")
+    assert mix.inputs[0].default_value == 0.5
+    assert tuple(below.default_value) == (0.25, 0.5, 0.75, 1.0)
+
+    # The keys are not opaque, the background of the gradient is below them.
+    colors = source(above)
+    below, above = (i for i in colors.inputs if i.type == "RGBA")
+    assert tuple(below.default_value) == (0.5, 0.25, 0.0, 1.0)
+    ramp = source(above)
+    assert source(colors.inputs[0]) == ramp
+    assert colors.inputs[0].links[0].from_socket.name == "Alpha"
+    first, second = ramp.color_ramp.elements
+    assert (first.position, tuple(first.color)) == (0.25, (1.0, 0.5, 0.0, 1.0))
+    assert (second.position, tuple(second.color)) == (0.75, (0.0, 0.5, 1.0, 0.25))
+
+    texture = source(ramp.inputs["Fac"])
+    assert texture.image.name == "color.png"
+    assert texture.image.colorspace_settings.is_data
+    assert source(texture.inputs["Vector"]).uv_map == "Texture"
+    check_layout(shader.id_data.nodes)
+
+
+@pytest.mark.parametrize("options", [{"mode": 1}, {"output": "Red"}])
+def test_mixer_node_that_is_not_supported(folder, capfd, options):
+    shader = import_mixer(folder / "mixer.lwo", **options)
+    assert not shader.inputs["Base Color"].is_linked
+    assert "paint: a Mixer node is not used" in capfd.readouterr().out
+
+
 def test_images_in_color_layer_node():
     """An image shows on top of a plain color, and is hidden below it."""
     delete_everything()

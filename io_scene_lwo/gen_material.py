@@ -144,6 +144,7 @@ class _layer:
         self.output = getattr(texture, "output", None)
         self.background = settings.get("IBGC")
         self.strength = settings.get("IBMP", (1.0,))[0]
+        self.gradient = settings.get("gradient")  # Only from find_mixed_image
         self.inverted = any(settings.get(k) for k in ("IINX", "IINY", "IINZ"))
         # The normal of an Image node is made from its bumps, only a NormalMap
         # node has an image with normals.
@@ -245,6 +246,49 @@ def use_node_layers(surf, textures, clips, images):
     surf.textures["COLR"] = shown
 
 
+def find_mixed_image(surf, mixer):
+    """Return the image that a Mixer node puts on its background, or None.
+
+    This is only for an image with a Gradient node, which makes the colors from the
+    brightness of the image. Both nodes have to use the normal blending mode.
+    """
+
+    def follow(node, name):
+        """Return the node on an input, if nothing else is connected."""
+        links = [link for link in surf.nodes.connections if link.name == node.tag.name]
+        if [(link.inputname, link.inputoutputname) for link in links] == [
+            (name, "Color")
+        ]:
+            return surf.nodes.find(links[0].inputnodename)
+        return None
+
+    def is_plain(node, *names):
+        return not any(any(node.settings.get(name) or b"") for name in names)
+
+    gradient = follow(mixer, "Fg Color")
+    if gradient is None or gradient.name != "Gradient" or not gradient.gradient:
+        return None
+    image = follow(gradient, "Input")
+    if image is None or image.image is None or image.image.opac != 1.0:
+        return None
+    if not (is_plain(mixer, "MMOD", "MINV") and is_plain(gradient, "CGMD")):
+        return None
+    if any("CKPS" not in key or "CKCL" not in key for key in gradient.gradient):
+        return None
+    background = mixer.settings.get("MBGC")
+    opacity = mixer.settings.get("MOPC")
+    if background is None or opacity is None:
+        return None
+    texture = copy.copy(image.image)
+    texture.opac = opacity[0]
+    texture.settings = {
+        **texture.settings,
+        "IBGC": background,
+        "gradient": (gradient.gradient, gradient.settings.get("CKBG", (0, 0, 0))),
+    }
+    return texture
+
+
 def use_nodes(lwo, images):
     """Use the nodes that are connected to a surface in LWO2 files.
 
@@ -267,8 +311,14 @@ def use_nodes(lwo, images):
                 texture.image = images.get(texture.clipid)
                 surf.textures[channel] = [texture]
             elif channel == "COLR" and link.inputoutputname == "Color":
+                texture = find_mixed_image(surf, node) if node.name == "Mixer" else None
                 if node.name == "Color Layer" and node.textures.get("CTEX"):
                     use_node_layers(surf, node.textures["CTEX"], lwo.clips, images)
+                elif texture:
+                    texture.channel = channel
+                    texture.image = images.get(texture.clipid)
+                    surf.colr = texture.settings["IBGC"]
+                    surf.textures[channel] = [texture]
                 else:
                     print(f"WARNING: {surf.name}: a {node.name} node is not used")
 
@@ -345,6 +395,35 @@ def add_mapping(tree, layer, turn, has_pivot):
     return [coordinates, place, center]
 
 
+def add_gradient(tree, gradient, output):
+    """Add the nodes that turn the brightness of an image into colors.
+
+    The keys have an opacity, the background of the gradient shows through them.
+    """
+    keys, background = gradient
+    ramp = tree.nodes.new("ShaderNodeValToRGB")
+    elements = ramp.color_ramp.elements
+    # Blender has one interpolation for all of the keys, and at most 32 of them.
+    keys = sorted(keys, key=lambda key: key["CKPS"][0])[:32]
+    while len(elements) > 1:
+        elements.remove(elements[-1])
+    for i, key in enumerate(keys):
+        position = min(max(key["CKPS"][0], 0.0), 1.0)
+        element = elements.new(position) if i else elements[0]
+        element.position = position
+        element.color = (*key["CKCL"], key.get("CKAL", (1.0,))[0])
+    tree.links.new(output, ramp.inputs["Fac"])
+
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    a, b = (i for i in mix.inputs if i.type == "RGBA")
+    a.default_value = (*background, 1.0)
+    tree.links.new(ramp.outputs["Alpha"], mix.inputs[0])
+    tree.links.new(ramp.outputs["Color"], b)
+    (output,) = (o for o in mix.outputs if o.type == "RGBA")
+    return output, [ramp, mix]
+
+
 def add_layer(tree, layer, image, below, color, has_pivot):
     """Add the nodes of an image, and return the output with the color.
 
@@ -384,6 +463,10 @@ def add_layer(tree, layer, image, below, color, has_pivot):
         tree.links.new(output, invert.inputs["Color"])
         output = invert.outputs["Color"]
         row.append(invert)
+
+    if layer.gradient:
+        output, nodes = add_gradient(tree, layer.gradient, output)
+        row += nodes
 
     # What is below shows around an image that isn't repeated.
     clip = texture.extension == "CLIP"
@@ -429,7 +512,8 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
     rows = []
     top = None
     for layer in get_layers(surf, channel):
-        image = load_image(layer.image, has_colors)
+        # The brightness of an image with a gradient is a value, not a color.
+        image = load_image(layer.image, has_colors and not layer.gradient)
         supported = layer.projection in PROJECTIONS or layer.projection == UV_PROJECTION
         if channel == "NORM":
             supported = supported and layer.has_normals

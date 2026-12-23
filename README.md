@@ -67,7 +67,7 @@ LWO3 files import in the same way as the older formats. The difference is in the
 * A normal map that is connected to the material, or to the surface, is used with its strength
 * For any other type of material only the color and the normal map are used
 
-LWO2 files can have nodes as well. Images that are connected to the color or the normal of the surface are used, and so are the images and plain colors in a Color Layer node.
+LWO2 files can have nodes as well. Images that are connected to the color or the normal of the surface are used, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well.
 
 ## Scenes
 
