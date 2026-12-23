@@ -632,6 +632,42 @@ def use_nodes(lwo, images):
                     print(f"WARNING: {surf.name}: a {node.name} node is not used")
 
 
+def use_metallic(lwo):
+    """Find the surfaces that are metals, and give them a metallic value.
+
+    A surface in an LWO2 file has no value for that. The export makes one that only
+    reflects, in its own color: the reflection and the color highlights are the
+    metallic value, and the diffuse value is what is left.
+    """
+
+    def is_near(a, b):
+        return abs(a - b) < 1e-4
+
+    for surf in lwo.surfs.values():
+        tint = getattr(surf, "clrh", None)
+        if not tint or get_kind(surf) not in ("Surface", "Nodes"):
+            continue
+        used = {name: get_textures(surf, name) for name in ("REFL", "DIFF")}
+        if not any(used.values()):
+            if None in (surf.refl, surf.diff):
+                continue
+            if is_near(surf.refl, tint) and is_near(surf.diff, 1.0 - tint):
+                surf.metallic, surf.refl, surf.diff = tint, 0.0, 1.0
+            continue
+        if tint != 1.0 or any(len(textures) != 1 for textures in used.values()):
+            continue
+        (metal,), (diffuse,) = used.values()
+        same = all(
+            getattr(metal, name, None) == getattr(diffuse, name, None)
+            for name in ("type", "clipid", "uvname", "projection", "opac", "opactype")
+        )
+        if same and metal.type == "IMAP" and bool(metal.nega) != bool(diffuse.nega):
+            metal.channel = "Metallic"
+            surf.textures["Metallic"] = [metal]
+            surf.textures["REFL"], surf.textures["DIFF"] = [], []
+            surf.refl, surf.diff = 0.0, 1.0
+
+
 def use_old_glossiness(lwo):
     """Give the surfaces of LWOB files the glossiness that LWO2 files have.
 
@@ -1432,6 +1468,7 @@ def set_surface(surf, shader):
     values = {
         "Specular IOR Level": None if surf.spec is None else min(surf.spec, 1.0),
         "Emission Strength": surf.lumi,
+        "Metallic": getattr(surf, "metallic", None),  # From use_metallic
         "Roughness": None if surf.glos is None else get_roughness(surf.glos),
         "Alpha": None if surf.tran is None else min(max(1.0 - surf.tran, 0.0), 1.0),
     }

@@ -36,6 +36,11 @@ def split_path(path):
     return [x for x in re.split(r"[/\\\\:]", path) if x not in ("", ".")]
 
 
+def add_slash(path):
+    """Return the path with a slash after the drive, LightWave leaves that out."""
+    return re.sub(r"^([A-Za-z]:)(?![/\\])", r"\1/", path)
+
+
 def guess_folder(folder):
     """Return the folder of the project that a file in this folder is part of."""
     home = os.path.expanduser("~")
@@ -119,8 +124,9 @@ class FileFinder:
         parts = split_path(path)
         if not parts:
             return None
-        if os.path.isabs(path) and os.path.isfile(path):
-            return path
+        whole = add_slash(path)
+        if os.path.isabs(whole) and os.path.isfile(whole):
+            return os.path.normpath(whole)
         for folder in self.folders:
             found = self.join(folder, parts)
             if found:

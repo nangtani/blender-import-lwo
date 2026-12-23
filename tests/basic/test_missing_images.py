@@ -74,6 +74,23 @@ def test_search_other_folders(infile, tmp_path, capfd, option):
     assert base_color(node).is_linked
 
 
+def test_find_whole_path(tmp_path):
+    """LightWave has no slash after the drive, which is another path on Windows."""
+    package = type(bpy.types.Scene.ch).__module__
+    find_files = importlib.import_module(f"{package}.find_files")
+    assert find_files.add_slash("D:Ships/hull.png") == "D:/Ships/hull.png"
+    for path in ("D:/Ships/hull.png", "D:\\Ships\\hull.png", "Ships/hull.png", "/a"):
+        assert find_files.add_slash(path) == path
+
+    image = tmp_path / "images" / "hull.png"
+    image.parent.mkdir()
+    image.touch()
+    folder = tmp_path / "a" / "b" / "c" / "d" / "e" / "f"  # Too far to look around
+    finder = find_files.FileFinder(str(folder / "ship.lwo"))
+    stored = image.as_posix().replace(":/", ":")
+    assert finder.find(stored) == str(image)
+
+
 def test_find_nearby(tmp_path):
     """Find images that are in a folder next to the one of the object."""
     package = type(bpy.types.Scene.ch).__module__

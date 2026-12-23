@@ -19,7 +19,8 @@
 """Turn a material into a LightWave surface, the reverse of gen_material.
 
 A surface has one value or a stack of images for each channel, not a tree of nodes. So
-this only uses the Principled BSDF, and the images that are connected to it.
+this only uses the Principled BSDF, and the images that are connected to it. The only
+nodes in the file are those of normal maps, there is no channel for these.
 """
 
 import math
@@ -29,7 +30,15 @@ from typing import Any
 import bpy
 
 from .gen_material import BUMP_HEIGHT, EXTENSIONS
-from .lwo_strut.lwoBase import _obj_clip, _obj_surf, _surf_texture
+from .lwo_strut.lwoBase import (
+    _obj_clip,
+    _obj_node,
+    _obj_nodeName,
+    _obj_nodeserver,
+    _obj_nodeTag,
+    _obj_surf,
+    _surf_texture,
+)
 
 WRAPS = {name: number for number, name in EXTENSIONS.items()}
 
@@ -42,7 +51,6 @@ PASSED = {"REROUTE", "RGBTOBW"}
 # Inputs that a surface has nothing for: the name for the message, and the value that
 # they have if they aren't used.
 IGNORED = {
-    "Metallic": ("metallic", 0.0),
     "Subsurface Weight": ("subsurface scattering", 0.0),
     "Coat Weight": ("coat", 0.0),
     "Sheen Weight": ("sheen", 0.0),
@@ -195,10 +203,33 @@ class SurfaceBuilder:
             found.inverted = not found.inverted
         self.add_image("TRAN", inputs["Alpha"], found)
 
+        self.add_metallic(shader)
         self.add_bumps(inputs["Normal"])
         for name, (text, value) in IGNORED.items():
             if inputs[name].is_linked or inputs[name].default_value != value:
                 self.warn(text)
+
+    def add_metallic(self, shader):
+        """Make a metal of a surface, the way use_metallic in gen_material reads it.
+
+        A surface has no value for that. A metal only reflects, in its own color, so
+        it has no diffuse part.
+        """
+        surf, socket = self.surf, shader.inputs["Metallic"]
+        if socket.is_linked:
+            if self.add_image("REFL", socket) is None:
+                return
+            surf.clrh = 1.0
+            if surf.diff:
+                found = find_image(socket)
+                found.inverted = not found.inverted
+                self.add_image("DIFF", socket, found)
+        elif socket.default_value:
+            surf.refl = surf.clrh = socket.default_value
+            surf.diff *= 1.0 - socket.default_value
+        else:
+            return
+        surf.rblr = shader.inputs["Roughness"].default_value
 
     def add_color(self, socket):
         if not socket.is_linked:
@@ -263,7 +294,8 @@ class SurfaceBuilder:
         for node in others:
             color = node.inputs.get("Color")
             if node.type in ("BSDF_GLOSSY", "BSDF_ANISOTROPIC") and not color.is_linked:
-                self.surf.refl = max(tuple(color.default_value)[:3])
+                reflection = max(tuple(color.default_value)[:3])
+                self.surf.refl = min(self.surf.refl + reflection, 1.0)
                 self.surf.rblr = node.inputs["Roughness"].default_value
             else:
                 self.warn("mixed shaders")
@@ -274,8 +306,11 @@ class SurfaceBuilder:
             if node.type == "REROUTE":
                 socket = node.inputs[0]
                 continue
+            if node.type == "NORMAL_MAP":
+                self.add_normal_map(node)
+                return
             if node.type != "BUMP":
-                self.warn("normal maps")
+                self.warn("nodes that change the normal")
                 return
             texture = self.add_image("BUMP", node.inputs["Height"])
             if texture:
@@ -288,8 +323,55 @@ class SurfaceBuilder:
                 texture.tamp = height / (BUMP_HEIGHT * size)
             socket = node.inputs["Normal"]
 
+    def add_normal_map(self, normal_map):
+        """Connect a node with the image of a normal map to the surface."""
+        color, strength = normal_map.inputs["Color"], normal_map.inputs["Strength"]
+        if not color.is_linked:
+            return  # It doesn't change anything
+        if normal_map.space != "TANGENT":
+            self.warn("normal maps that aren't in tangent space")
+            return
+        found = find_image(color)
+        if found and found.inverted:
+            found.is_exact = False
+        texture = self.get_texture(color, found, normal_map.uv_map)
+        if texture is None:
+            return
+        if strength.is_linked:
+            self.warn("images on the strength of a normal map")
+        texture.nega = 0
+        texture.axis = 2
+        texture.position.size = (1.0, 1.0, 1.0, 0)
+        texture.settings = {"IBMP": (strength.default_value,)}
+
+        node: Any = _obj_nodeserver()
+        node.name = "NormalMap"
+        node.tag = _obj_nodeTag()
+        node.tag.name = "NormalMap (1)"
+        node.tag.coords = (-300, 0)
+        node.tag.preview = "Normal"
+        node.image = texture
+        link = _obj_nodeName()
+        link.name, link.inputname = "Surface", "Normal"
+        link.inputnodename, link.inputoutputname = node.tag.name, "Normal"
+        self.surf.nodes = _obj_node()
+        self.surf.nodes.servers = [node]
+        self.surf.nodes.connections = [link]
+
     def add_image(self, channel, socket, found=None):
         """Put the image that is connected to an input on a channel."""
+        texture = self.get_texture(socket, found)
+        if texture is None:
+            return None
+        texture.channel = channel
+        # The order of the textures on a channel
+        count = sum(x.channel == channel for x in self.surf.texture_blocks)
+        texture.ordinal = bytes([0x80 + min(count, 0x7F)])
+        self.surf.texture_blocks.append(texture)
+        return texture
+
+    def get_texture(self, socket, found=None, uvname=""):
+        """Return a texture with the image that is connected to an input, or None."""
         if not socket.is_linked:
             return None
         found = found or find_image(socket)
@@ -299,7 +381,7 @@ class SurfaceBuilder:
         if found.output == "Alpha":
             self.warn("the alpha of images")
             return None
-        uvname = self.get_uv_map(found.node)
+        uvname = self.get_uv_map(found.node, uvname)
         if uvname is None:
             return None
         clip = self.get_clip(found.node.image)
@@ -308,21 +390,19 @@ class SurfaceBuilder:
         if not found.is_exact:
             self.warn("nodes between an image and the shader")
         texture: Any = _surf_texture()
-        texture.channel = channel
         texture.clipid = clip
         texture.uvname = uvname
         texture.nega = int(found.inverted)
         wrap = WRAPS.get(found.node.extension, 1)
         texture.wrap = (wrap, wrap)
-        # The order of the textures on a channel
-        count = sum(x.channel == channel for x in self.surf.texture_blocks)
-        texture.ordinal = bytes([0x80 + min(count, 0x7F)])
-        self.surf.texture_blocks.append(texture)
         return texture
 
-    def get_uv_map(self, node):
-        """Return the name of the UV map that places an image, or None."""
-        name = self.exporter.uv_maps.get(self.material.name)
+    def get_uv_map(self, node, name=""):
+        """Return the name of the UV map that places an image, or None.
+
+        name is the one to use if the image itself doesn't have one.
+        """
+        name = name or self.exporter.uv_maps.get(self.material.name)
         socket = node.inputs["Vector"]
         while socket.is_linked:
             link = socket.links[0]

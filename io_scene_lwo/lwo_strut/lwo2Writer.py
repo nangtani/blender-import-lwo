@@ -3,13 +3,21 @@ Write an LWO2 file, from the same objects that reading a file gives.
 
 Everything is written from the values. The raw lists are only used for blocks
 that aren't understood, and for the order of the blocks. Nodes are the
-exception, they are written as they were read.
+exception, those that were read are written as they were.
 """
 
 import struct
 
 from .LWO2 import LWO2, POINT_COUNT, block_data
-from .lwoBase import _obj_clip, _obj_surf, _surf_position, _surf_texture
+from .lwoBase import (
+    _obj_clip,
+    _obj_nodeRoot,
+    _obj_nodeserver,
+    _obj_nodeTag,
+    _obj_surf,
+    _surf_position,
+    _surf_texture,
+)
 from .lwoChunk import LWOBlock, read_string
 from .lwoFields import (
     CLIP_FIELDS,
@@ -48,6 +56,50 @@ NEW_TEXTURE = {
     "SHDR": (b"FUNC",),
 }
 UV_PROJECTION = 5
+
+# The version of the surfaces that have nodes, LightWave 2015 has this one.
+NODE_SURF_VERSION = 2003
+
+# The settings of a new image node: the value if it has none, and its layout. One
+# with a number of values is a parameter, that could have an envelope.
+NODE_IMAGE = (
+    ("IPIX", 1, "I"),
+    ("IMIP", 1, "I"),
+    ("IMST", 0x3F800000, "I"),  # The strength of the mipmaps, a float of 1.0
+)
+NODE_COLORS = (
+    ("IBGC", (0.0, 0.0, 0.0), 3),
+    ("IOPC", None, 1),
+    *NODE_IMAGE,
+    ("IMOD", 0, "I"),
+    ("IINC", 0, "I"),
+    ("IINV", None, "I"),
+)
+NODE_NORMALS = (
+    *NODE_IMAGE,
+    ("IINX", 0, "I"),
+    ("IINY", 0, "I"),
+    ("IINZ", 0, "I"),
+)
+NODE_PLACE = (
+    ("IBMP", (1.0,), 1),
+    ("IMAP", None, "I"),
+    ("IAXS", None, "I"),
+    ("IWTI", None, "I"),
+    ("IHTI", None, "I"),
+    ("ISCL", None, 3),
+    ("IPOS", None, 3),
+    ("IROT", None, 3),
+    ("IFAL", None, 3),
+    ("IFOT", 0, "I"),
+    ("IWRL", None, "I"),
+    ("IREF", None, "S"),
+    ("IUVI", None, "S"),
+    ("IUTI", 0, "I"),
+    ("ITIM", 0, "I"),
+    ("IUTL", 1, "I"),
+    ("IVTL", 1, "I"),
+)
 
 
 def pad(data):
@@ -464,7 +516,128 @@ class LWO2Writer:
             else:
                 data.append(write_block(name, b.data))
         data.extend(map(self.write_texture, textures))
+        if surf.nodes is not None and b"NODS" not in [name for name, _ in order]:
+            if surf.vers is None:
+                data.append(write_block(b"VERS", encode(NODE_SURF_VERSION, "I")))
+            data.append(write_block(b"NODS", self.write_nodes(surf.nodes)))
         return write_chunk(b"SURF", b"".join(data))
+
+    # Nodes
+
+    def write_nodes(self, nodes):
+        """Write a network that wasn't read, it can only have image nodes."""
+        root = nodes.root or _obj_nodeRoot()
+        servers = list(nodes.servers)
+        if not any("Surface" == node.name for node in servers):
+            # The node that the others are connected to
+            surface = _obj_nodeserver()
+            surface.name = "Surface"
+            servers.insert(0, surface)
+        names = [self.node_name(node) for node in servers]
+        for name in names:
+            if names.count(name) > 1:
+                raise ValueError(f"Two nodes with the same name: {name}")
+        links = []
+        for c in nodes.connections:
+            for name in (c.name, c.inputnodename):
+                if name not in names:
+                    raise ValueError(f"Connection with a missing node: {name}")
+            links.append(write_block(b"INME", write_string(c.name)))
+            links.append(write_block(b"IINM", write_string(c.inputname)))
+            links.append(write_block(b"IINN", write_string(c.inputnodename)))
+            links.append(write_block(b"IONM", write_string(c.inputoutputname)))
+        place = [
+            write_block(b"NLOC", struct.pack(">II", *root.loc)),
+            write_block(b"NZOM", struct.pack(">f", root.zoom or 1.0)),
+            write_block(b"NSTA", struct.pack(">H", not root.disabled)),
+        ]
+        return b"".join(
+            (
+                write_block(b"NROT", b"".join(place)),
+                write_block(b"NVER", struct.pack(">I", nodes.version or 1)),
+                write_block(b"NNDS", b"".join(map(self.write_node, servers))),
+                write_block(b"NCON", b"".join(links)),
+            )
+        )
+
+    @staticmethod
+    def node_name(node):
+        """Return the name for the connections, "Default" is one that isn't set."""
+        name = node.tag.name if node.tag else ""
+        return node.name if name in ("", "Default") else name
+
+    def write_node(self, node):
+        tag = node.tag or _obj_nodeTag()
+        if node.name in LWO2.IMAGE_NODES:
+            data = self.write_node_image(node)
+        elif "Surface" == node.name:
+            data = b""
+        else:
+            raise ValueError(f"A new {node.name} node can't be written")
+        blocks = [
+            write_block(b"NRNM", write_string(node.name)),
+            write_block(b"NNME", write_string(self.node_name(node))),
+            write_block(b"NCRD", struct.pack(">ii", *(tag.coords or (0, 0)))),
+            write_block(b"NMOD", struct.pack(">I", 1)),
+            write_block(b"NDTA", data),
+        ]
+        for name, text in ((b"NPRW", tag.preview), (b"NCOM", tag.comment)):
+            text = "" if text in (None, "Default") else text
+            blocks.append(write_block(name, write_string(text)))
+        name = write_block(b"NSRV", write_string(node.name))
+        return name + write_block(b"NTAG", b"".join(blocks))
+
+    def write_node_image(self, node):
+        """The image and its place are in a texture, as for a texture layer."""
+        texture = node.image
+        if texture is None:
+            raise ValueError(f"A node without an image: {self.node_name(node)}")
+        info = self.lwo.clip_info.get(texture.clipid)
+        path = self.lwo.clips.get(texture.clipid, info and info.path)
+        if path is None:
+            raise ValueError(f"The image of a node is missing: {self.node_name(node)}")
+        p = texture.position
+        wrap = texture.wrap or (1, 1)
+        values = {
+            **texture.settings,
+            "IOPC": (texture.opac,),
+            "IINV": texture.nega or 0,
+            "IMAP": texture.projection,
+            "IAXS": texture.axis,
+            "IWTI": wrap[0],
+            "IHTI": wrap[1],
+            "ISCL": p.size[:3],
+            "IPOS": p.cntr[:3],
+            "IROT": p.rota[:3],
+            "IFAL": p.fall[1:4],
+            "IWRL": p.csys,
+            "IREF": p.oref or "",
+            "IUVI": texture.uvname if UV_PROJECTION == texture.projection else "",
+        }
+        still = write_block(b"STIL", write_string(path))
+        clip = write_block(b"CLIP", still + write_block(b"FLAG", b"\0\0\0\x80"))
+        first = NODE_NORMALS if "NormalMap" == node.name else NODE_COLORS
+        return b"".join(
+            (
+                *(self.write_node_setting(values, *x) for x in first),
+                write_block(b"IIMG", clip),
+                *(self.write_node_setting(values, *x) for x in NODE_PLACE),
+            )
+        )
+
+    @staticmethod
+    def write_node_setting(values, name, default, layout):
+        value = values.get(name, default)
+        if isinstance(layout, int):
+            # Without an envelope the values are followed by a zero.
+            data = struct.pack(f">{layout}fH", *value, 0)
+            start = struct.pack(">II", 3, 0)
+            data = write_block(b"VPRM", start + write_block(b"VPVL", data))
+        elif isinstance(value, bytes):  # As the reader keeps some of them
+            data = value
+        else:
+            data = encode(value, layout)
+        return write_block(name.encode("ascii"), data)
 
     @staticmethod
     def take(items, count):

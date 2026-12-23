@@ -152,10 +152,10 @@ What is exported:
 * Polygons, including NGons, and edges without a polygon. Polygons with more than 1023 points are cut into triangles, as the format can't have those
 * UV maps, color attributes, vertex groups and shape keys
 * Smoothing. LightWave has one angle for each surface, so this is the angle that fits the sharp and smooth edges best
-* Materials, from the Principled BSDF: the color, specular, roughness as glossiness, emission as luminosity, and alpha and transmission as transparency
-* Images with a UV map that are connected to one of these, or to a Bump node. The file has the path of the image, not the image itself
+* Materials, from the Principled BSDF: the color, specular, roughness as glossiness, emission as luminosity, and alpha and transmission as transparency. A metal gets a reflection in its own color instead of a diffuse part, which the import turns back into metallic
+* Images with a UV map that are connected to one of these, or to a Bump or Normal Map node. The file has the path of the image, not the image itself
 
-There is a warning for what is left out, such as metallic, normal maps, the alpha of an image, procedural textures, projected images and custom normals. The whole list is in the console. Projected images that were imported from LightWave can be exported if you import the object with Projections to UV Maps.
+There is a warning for what is left out, such as coat, the alpha of an image, procedural textures, projected images and custom normals. The whole list is in the console. Projected images that were imported from LightWave can be exported if you import the object with Projections to UV Maps.
 
 ## Not supported (yet)
 
