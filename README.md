@@ -119,6 +119,8 @@ The brightness of the lights is approximate. Lights in LightWave can get weaker 
 
 The background doesn't light the scene, unless it uses radiosity. In Cycles the background shows in reflections, as it does in LightWave. EEVEE can't separate those from the ambient light, so it reflects the ambient light. How LightWave blends the colors of a gradient isn't known exactly, so that is approximate.
 
+Objects that are mostly single points, like the stars of a star field, get a modifier called Stars. It keeps them as many pixels wide as they are in LightWave, for the camera of the scene. Change its Size to make them larger or smaller. Partly dissolved stars need Blender 4.5 or later in Cycles.
+
 Objects that are partly dissolved have a custom property called Dissolve, that their materials use. Change it to fade an object in or out.
 
 Fog is part of the materials of the objects, as Blender's own fog can't fade into a background like LightWave's does. It is only on what the camera sees directly, not in reflections. The nonlinear types of fog are linear, with a warning.

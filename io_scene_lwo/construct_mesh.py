@@ -23,6 +23,7 @@ import bpy
 import mathutils
 import numpy as np
 
+from .construct_stars import add_attribute, add_modifier, find_stars
 from .gen_material import POSITION, get_existing, is_projected, lwo2cycles, scale_bumps
 from .lwo_strut.lwoBase import _obj_surf
 
@@ -318,6 +319,7 @@ def build_layers(lwo, ch, moved=False):
         bpy.ops.object.mode_set(mode="OBJECT")
 
     for layer_data in lwo.layers:
+        stars = find_stars(layer_data, get_surf_tags(layer_data))
         collapse_repeated_points(layer_data.pols)
 
         me = bpy.data.meshes.new(layer_data.name)
@@ -509,6 +511,10 @@ def build_layers(lwo, ch, moved=False):
         if add_subd:
             # There is a single angle here for all of the surfaces.
             modifier.split_angle = min(max(angles, default=0.0), math.pi)
+
+        if stars:
+            add_attribute(me, stars)
+            add_modifier(ob)
 
         # Should we build an armature from the embedded rig?
         if len(layer_data.bones) > 0 and ch.skel_to_arm:

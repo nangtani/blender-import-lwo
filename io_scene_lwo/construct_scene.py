@@ -34,6 +34,7 @@ from .construct_follow import FOLLOWER, add_followers, solve_followers
 from .construct_ik import get_parent, rotation, solve, swap
 from .construct_mesh import build_layers
 from .construct_morph import animate_morphs, build_morphs
+from .construct_stars import set_stars
 from .construct_world import build_world
 from .read_object import read_object
 
@@ -435,6 +436,8 @@ def set_clip_end(built, meshes):
         if "CAMERA" == ob.type:
             distance = (ob.matrix_world.translation - middle).length
             ob.data.clip_end = max(ob.data.clip_end, 2 * (distance + radius))
+            # EEVEE doesn't show what is too far away compared to the start.
+            ob.data.clip_start = max(ob.data.clip_start, ob.data.clip_end / 4e7)
 
 
 def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True):
@@ -526,6 +529,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
             animator.strengths[item.id] = strength
     set_clip_end(built, meshes)
 
+    camera = None
     if use_settings:
         cameras = [x for x in built.values() if "camera" == x[1].kind]
         number = lws.current_camera or 0
@@ -538,6 +542,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
         for name in missing:
             if name not in result.images:
                 result.images.append(name)
+    set_stars(built, context.scene, camera[0] if camera else None)
     add_dissolves(animator, built, materials, use_animation)
     if use_animation:
         scene = context.scene
