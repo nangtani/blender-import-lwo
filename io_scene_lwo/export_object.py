@@ -29,6 +29,7 @@ from typing import Any
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix
 
 from .export_material import build_surface
 from .lwo_strut.lwoBase import _obj_layer, _obj_surf
@@ -336,9 +337,27 @@ def get_materials(ob, me):
     return materials or [(NO_MATERIAL, None)]
 
 
+def get_shared(ob):
+    """Return what is the same for the objects that can use the same layer."""
+    if ob.type != "MESH" or ob.data.shape_keys:
+        return ob
+    if any(x.show_viewport for x in ob.modifiers):
+        return ob
+    materials = tuple(slot.material for slot in ob.material_slots)
+    return ob.data, materials, tuple(group.name for group in ob.vertex_groups)
+
+
 class Exporter:
-    def __init__(self, context, apply_modifiers=True, subpatches=True):
+    """Write objects to a file.
+
+    A scene has the places of the objects, for that is_placed is False. The layers are
+    in their own coordinates then, and copies of an object share one.
+    """
+
+    def __init__(self, context, apply_modifiers=True, subpatches=True, is_placed=True):
         self.context = context
+        self.is_placed = is_placed
+        self.layers = {}  # {object: its layer}
         self.apply_modifiers = apply_modifiers
         self.subpatches = subpatches
         self.problems = Problems()
@@ -355,16 +374,22 @@ class Exporter:
         for ob in objects:
             if ob.type not in TYPES:
                 self.problems.add("objects without polygons", ob.name)
-        layers: dict[Any, Any] = {}
+        layers = self.layers
+        shared: dict[Any, Any] = {}
         for ob in used:
+            key = ob if self.is_placed else get_shared(ob)
+            if key in shared:
+                layers[ob] = shared[key]
+                continue
             layer = self.build_layer(ob, new.lwo)
             if layer is None:
-                self.problems.add("objects without polygons", ob.name)
+                if self.is_placed:
+                    self.problems.add("objects without polygons", ob.name)
                 continue
-            layer.index = len(layers)
-            layers[ob] = layer
+            layer.index = len(new.layers)
+            layers[ob] = shared[key] = layer
             new.layers.append(layer)
-        for ob, layer in layers.items():
+        for ob, layer in layers.items() if self.is_placed else ():
             parent = ob.parent
             while parent and parent not in layers:
                 parent = parent.parent
@@ -396,7 +421,9 @@ class Exporter:
         layer.name = ob.name
         with prepare(self.context, ob, self.apply_modifiers, subdivision) as keys:
             depsgraph = self.context.evaluated_depsgraph_get()
-            matrix = ob.evaluated_get(depsgraph).matrix_world.copy()
+            matrix = Matrix()
+            if self.is_placed:
+                matrix = ob.evaluated_get(depsgraph).matrix_world.copy()
             layer.pivot = list(matrix.translation)
             # The pivot has no rotation or scale, so those go into the points.
             matrix.translation = (0.0, 0.0, 0.0)

@@ -17,7 +17,7 @@
 # ##### END GPL LICENSE BLOCK #####
 
 """
-Read a LightWave scene file, LWS.
+Read a LightWave scene file, LWS. The writing is in lwsWriter.py.
 
 A scene is a text file. It places objects, lights, cameras and bones, and says
 how they move. The objects themselves are in LWO files, a scene only has the
@@ -34,6 +34,7 @@ from .lwoBase import _lwo_base, _obj_envelope
 from .lwoExceptions import lwoUnsupportedFileException
 from .lwoLogger import LWOLogger
 from .lwsExpression import ExpressionError, evaluate, parse
+from .lwsWriter import LWSWriter, constant
 
 # The type of an item is the first digit of its ID
 OBJECT = 1
@@ -216,14 +217,26 @@ def to_float(text):
         return None
 
 
+class _scene_block(list):
+    """The lines between { and }, name is what is behind the {.
+
+    The name is None for the data of an animation saver, that isn't between those.
+    """
+
+    def __init__(self, lines=(), name=""):
+        super().__init__(lines)
+        self.name = name
+
+
 class _scene_plugin(_lwo_base):
     """A plugin, its data is kept as the lines of the file."""
 
-    __slots__ = ("type", "name", "enabled", "lines")
+    __slots__ = ("type", "name", "number", "enabled", "lines")
 
     def __init__(self, type="", name=""):
         self.type = type
         self.name = name
+        self.number = None  # The position in the list, types can share one
         self.enabled = True
         self.lines = []
 
@@ -233,7 +246,8 @@ class _scene_settings(_lwo_base):
     Everything that isn't understood, as it is in the file.
 
     settings has a list for each keyword, with the text of every line that
-    starts with it. blocks is the same, for the text between { and }.
+    starts with it. blocks is the same, for the text between { and }, each of them
+    has the word after the { as its name.
     """
 
     __slots__ = ("settings", "envelopes", "blocks", "plugins")
@@ -307,6 +321,15 @@ class _scene_item(_scene_settings):
         self.pivot_rotation = (0.0, 0.0, 0.0)
         # Envelopes, 0 to 2 are the position, 3 to 5 the rotation, 6 to 8 the scale
         self.channels = {}
+
+    def place(self, position=(0, 0, 0), rotation=(0, 0, 0), scale=(1, 1, 1)):
+        """Set the position, rotation and scale, without animation."""
+        values = [*position, *rotation]
+        if "camera" != self.kind:
+            values += [*scale]
+        self.channels = {i: constant(float(x)) for i, x in enumerate(values)}
+        for i, envelope in self.channels.items():
+            envelope.index = i
 
     def motion(self, time):
         """The position, rotation and scale at this time, in seconds."""
@@ -431,6 +454,7 @@ class lwsScene(_scene_settings):
         self.expressions = {}
         self.sliders = {}
         self.slider_ranges = {}  # Name: (lowest, highest), not every slider has it
+        self.sections = {}  # Which part of the file a setting of the scene is in
         self.trees = {}  # The expressions that have been parsed
         self.names = {}  # The items by the names that expressions have for them
 
@@ -460,6 +484,29 @@ class lwsScene(_scene_settings):
     def find(self, id):
         """Return the item with this ID, or None."""
         return self.ids.get(id)
+
+    def find_item(self, id):
+        """The same, but also for items that weren't read from a file."""
+        return next((x for x in self.items if x.id == id), None)
+
+    def write(self, filename=None):
+        """
+        Write the scene.
+
+        This works for a new one, and for one from LightWave 6 or later that was
+        read. For a new one the filename can be left out.
+
+        The expressions and sliders are written as they were read, changes to those
+        attributes aren't used.
+        """
+        if filename is None:
+            if self.version:
+                raise ValueError("Writing over the file that was read needs its name")
+            filename = self.filename
+        # Nothing is written if this raises an error.
+        data = LWSWriter(self).write()
+        with open(filename, "wb") as f:
+            f.write(data)
 
     def read(self):
         self.clear()
@@ -531,6 +578,10 @@ class lwsScene(_scene_settings):
             self.add_camera(text)
         elif line.startswith("{") or not keyword[0].isalpha():
             self.l.debug(f"Line without a keyword: {line}")
+            if line.startswith("//"):
+                # Plugins keep what they need in the comments of an item.
+                owner = self if self.item is None else self.item
+                owner.settings.setdefault("//", []).append(line[2:].strip())
             if line.startswith("{"):
                 self.read_block()
         else:
@@ -627,13 +678,18 @@ class lwsScene(_scene_settings):
                 owner.channels[envelope.index] = envelope
             return
 
+        if owner is self:
+            part = bool(self.items) + bool(self.cameras)
+            self.sections.setdefault(keyword, part)
         owner.settings.setdefault(keyword, []).append(text)
         if ENVELOPE in text:
             owner.envelopes[keyword] = self.read_envelopes()
         elif keyword in ("AnimationSaver", "AnimationType"):
             self.read_saver(owner, keyword)
         while self.skip_to("{"):
-            owner.blocks.setdefault(keyword, []).append(self.read_block())
+            name = self.lines[self.pos - 1][1:].strip()
+            block = _scene_block(self.read_block(), name)
+            owner.blocks.setdefault(keyword, []).append(block)
 
     def read_saver(self, owner, keyword):
         """Read the data of an animation saver, it ends like a plugin does."""
@@ -643,7 +699,7 @@ class lwsScene(_scene_settings):
                 return  # It doesn't have any
             end += 1
         if end < len(self.lines):
-            lines = self.lines[self.pos : end]
+            lines = _scene_block(self.lines[self.pos : end], None)
             owner.blocks.setdefault(keyword, []).append(lines)
             self.pos = end + 1
 
@@ -664,9 +720,10 @@ class lwsScene(_scene_settings):
         return lines
 
     def read_plugin(self, text):
-        # The number is the position in the list of plugins of this type
         plugin_type, _, text = text.partition(" ")
-        plugin = _scene_plugin(plugin_type, text.partition(" ")[2])
+        number, _, name = text.partition(" ")
+        plugin = _scene_plugin(plugin_type, name)
+        plugin.number = int(number) if number.isdecimal() else None
         while self.pos < len(self.lines):
             line = self.next_line()
             if "EndPlugin" == line:
@@ -1034,7 +1091,7 @@ class lwsScene(_scene_settings):
                 self.l.warning(f"{item.name}: {name}Object {number} doesn't exist")
                 return None
             id = objects[number - 1].id
-        if id not in self.ids:
+        if id not in self.ids and not self.find_item(id):
             self.l.warning(f"{item.name}: {name}Item {id:08x} doesn't exist")
         return id
 
