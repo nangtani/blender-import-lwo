@@ -693,6 +693,49 @@ def test_glossiness_in_lwob(tmp_path, exponent, glossiness):
     assert shader.inputs["Roughness"].default_value == pytest.approx(roughness)
 
 
+def write_old_image(path, alpha, image=b"boxuv.png"):
+    """Write an LWOB file with an image on the color, and one that cuts it out."""
+
+    def block(name, data):
+        return name + struct.pack(">H", len(data)) + data + b"\0" * (len(data) % 2)
+
+    surf = b"paint\0" + block(b"COLR", bytes((255, 0, 0, 0)))
+    surf += block(b"CTEX", b"Planar Image Map\0\0")
+    surf += block(b"TIMG", image + b"\0") + block(b"TFLG", struct.pack(">H", 4 | 16))
+    surf += block(b"TALP", alpha + b"\0")
+    data = b"LWOB" + b"SURF" + struct.pack(">I", len(surf)) + surf
+    path.write_bytes(b"FORM" + struct.pack(">I", len(data)) + data)
+
+
+def test_alpha_image_in_lwob(tmp_path):
+    """It cuts out the image, what is below shows where it is black."""
+    delete_everything()
+    shutil.copy(SOURCE, tmp_path / "boxuv.png")
+    shutil.copy(SOURCE, tmp_path / "cut.png")
+    write_old_image(tmp_path / "old.lwo", b"C:\\images\\cut.png")
+    shader = import_shader(tmp_path / "old.lwo")
+    mix = source(shader.inputs["Base Color"])
+    below, above = (i for i in mix.inputs if i.type == "RGBA")
+    assert tuple(below.default_value) == (1, 0, 0, 1)
+    assert source(above).type == "INVERT"  # Only the image itself is negative
+    amount = source(mix.inputs[0])
+    assert amount.operation == "MULTIPLY"
+    texture = source(amount.inputs[0])
+    assert texture.image.name.startswith("cut")
+    assert texture.image.colorspace_settings.is_data
+    assert source(texture.inputs["Vector"]).type == "MAPPING"
+
+
+@pytest.mark.parametrize("alpha", [b"(none)", b"C:\\images\\gone.png"])
+def test_without_alpha_image_in_lwob(tmp_path, capfd, alpha):
+    delete_everything()
+    shutil.copy(SOURCE, tmp_path / "boxuv.png")
+    write_old_image(tmp_path / "old.lwo", alpha)
+    shader = import_shader(tmp_path / "old.lwo")
+    assert source(shader.inputs["Base Color"]).type == "INVERT"
+    assert ("gone.png" in capfd.readouterr().out) == (b"gone" in alpha)
+
+
 def test_material_node_in_lwo2(folder):
     """It is used instead of the values of the surface."""
     w = Writer(b"LWO2")
