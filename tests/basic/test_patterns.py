@@ -1,11 +1,25 @@
+"""Check the nodes that are made for procedural textures."""
+
+import importlib
 import struct
 
 import bpy
 import pytest
-
-from tests.basic.test_material_channels import addon_module, delete_everything, source
+from blend_helper import delete_everything
 
 NOISE = struct.pack(">Iff", 4, 1.0, 0.6)
+
+
+def addon_module(name):
+    # The name of the addon's package depends on how it was installed.
+    package = type(bpy.types.Scene.ch).__module__
+    return importlib.import_module(f"{package}.{name}")
+
+
+def source(socket):
+    """Return the node that is connected to an input."""
+    (link,) = socket.links
+    return link.from_node
 
 
 def procedural(channel, func, data=b"", value=(0.8,), **details):
