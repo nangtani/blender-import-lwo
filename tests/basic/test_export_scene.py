@@ -371,12 +371,15 @@ def test_hidden_objects(path):
 def test_warnings(path, capfd):
     ob = add("Box", add_mesh())
     ob.shape_key_add(name="Basis")
-    ob.shape_key_add(name="Open").value = 0.5
-    ob.keyframe_insert("location", frame=1)
+    ob.data.shape_keys.use_relative = False
+    ob.modifiers.new("Cloth", "WAVE")
+    markers = bpy.context.scene.timeline_markers
+    marker = markers.new("Cut", frame=5)
+    markers.new("First", frame=1).camera = add("Start", bpy.data.cameras.new("Start"))
     add("Rig", bpy.data.armatures.new("Rig"))
     camera = bpy.data.cameras.new("Eye")
     camera.type, camera.shift_x, camera.dof.use_dof = "ORTHO", 0.5, True
-    add("Eye", camera)
+    marker.camera = add("Eye", camera)
     lamp = add_light("Lamp", "POINT")
     lamp.use_nodes = True
     lamp.node_tree.nodes.new("ShaderNodeLightPath")
@@ -390,7 +393,8 @@ def test_warnings(path, capfd):
     out = capfd.readouterr().out
     for text in (
         "values of shape keys (Box)",
-        "animation (Box)",
+        "modifiers that move the points (Box)",
+        "switching to another camera (Scene)",
         "bones (Rig)",
         "cameras without perspective (Eye)",
         "the shift of cameras (Eye)",

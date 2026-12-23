@@ -160,19 +160,23 @@ There is a warning for what is left out, such as coat, the alpha of an image, pr
 
 ### Scenes
 
-Choose File > Export > LightWave Scene (.lws). This exports everything that is visible, as it is at the current frame. There is no animation in the file yet. The objects are in a second file next to the scene, with the same name and `_objects.lwo`. Keep the two files together, and set the content directory of LightWave to their folder. An older export with the same name is replaced, both files of it. The options are the same as for objects.
+Choose File > Export > LightWave Scene (.lws). This exports everything that is visible, with its animation. The objects are in a second file next to the scene, with the same name and `_objects.lwo`. Keep the two files together, and set the content directory of LightWave to their folder. An older export with the same name is replaced, both files of it. The options are the same as for objects, and there is one more:
+
+* **Animation:** exports how everything changes from the start to the end frame of the scene. Without it the scene is as it is at the current frame
 
 What is exported:
 
 * Objects with their place, rotation, size and parent. Copies that share a mesh share a layer as well. Empties and armatures become nulls
 * Lights, with their color, strength, cone and the size of an area light. LightWave has no soft shadows for the other lights
 * Cameras, with the same view, and the resolution, frame rate and frames of the scene
+* Movement, whatever causes it: keys, constraints, drivers or parents. It is written as straight lines between keys, with only the frames that are needed for that. So the curves of Blender aren't in the file
+* Changes of the strength, color and cone of lights, the size of area lights, the zoom of cameras, the values of shape keys, and whether objects are hidden
 * A background with one color, as the backdrop and the ambient light. Images in the background are left out
 * Images are set to sRGB in the scene, unless the View Transform is Raw. LightWave uses that for every image, so set normal, roughness and metallic images to Linear in its Image Editor
 
 ## Not supported (yet)
 
-* Export of animation, armatures and LWO3 files
+* Export of armatures, materials that change, switching between cameras, and LWO3 files. An object that is deformed by an armature has the shape of the current frame
 
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The translucency, refraction and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material

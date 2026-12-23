@@ -424,8 +424,8 @@ class EXPORT_OT_lws(Operator, ExportHelper):
     bl_idname = "export_scene.lws"
     bl_label = "Export LWS"
     bl_description = (
-        "Export a LightWave Scene file, as the scene is at this frame. The objects are "
-        "in a file next to it, with the same name and _objects.lwo"
+        "Export a LightWave Scene file. The objects are in a file next to it, with the "
+        "same name and _objects.lwo"
     )
     bl_options = {"REGISTER"}
     filename_ext = ".lws"
@@ -436,6 +436,12 @@ class EXPORT_OT_lws(Operator, ExportHelper):
         description="Export the selected objects, lights and cameras. Without it all "
         "that are visible are exported, and the camera of the scene",
         default=False,
+    )
+    ANIMATION: BoolProperty(
+        name="Animation",
+        description="Export the animation, from the start to the end frame of the "
+        "scene. Without it the scene is as it is at the current frame",
+        default=True,
     )
     APPLY_MODIFIERS: BoolProperty(
         name="Apply Modifiers",
@@ -460,8 +466,21 @@ class EXPORT_OT_lws(Operator, ExportHelper):
             camera = context.scene.camera
             if camera and camera not in objects:
                 objects.append(camera)
+            if self.ANIMATION:
+                # These can be visible in other frames.
+                objects += [
+                    ob
+                    for ob in context.view_layer.objects
+                    if ob.hide_viewport
+                    and ob not in objects
+                    and ob.animation_data
+                    and ob.animation_data.action
+                    and not ob.hide_get()
+                ]
 
-        exporter = SceneExporter(context, self.APPLY_MODIFIERS, self.SUBPATCHES)
+        exporter = SceneExporter(
+            context, self.APPLY_MODIFIERS, self.SUBPATCHES, self.ANIMATION
+        )
         try:
             count = exporter.export(objects, self.filepath)
         except Exception as err:
