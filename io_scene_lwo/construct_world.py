@@ -272,6 +272,7 @@ class _backdrop:
             opacity=opacity,
             output=None,
             gradient=None,
+            pattern=None,
             uvname="",
             center=center,
             size=size,
