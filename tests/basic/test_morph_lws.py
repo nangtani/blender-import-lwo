@@ -4,6 +4,7 @@ import struct
 
 import bpy
 import pytest
+from blend_helper import delete_everything
 from test_animate_lws import envelope, go_to, motion  # type: ignore[import-not-found]
 
 POINTS = [(0, 0, 0), (1, 0, 0), (1, 1, 0)]
@@ -54,6 +55,16 @@ def last_point(ob):
     """Return where the last point is, with the shape keys."""
     graph = bpy.context.evaluated_depsgraph_get()
     return tuple(ob.evaluated_get(graph).data.vertices[-1].co)
+
+
+def test_object_file(tmp_path):
+    """Morphs are off if there is no scene that uses them."""
+    delete_everything()
+    write_object(tmp_path / "Ship.lwo", Open=(0, 0, 2), Close=(1, 0, 0))
+    bpy.ops.import_scene.lwo(filepath=str(tmp_path / "Ship.lwo"))
+    ship = bpy.data.objects["Ship"]
+    assert [x.value for x in keys_of(ship)][1:] == [0, 0]
+    assert last_point(ship) == (1, 0, 1)
 
 
 def test_new_mixer(load, tmp_path):
