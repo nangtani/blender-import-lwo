@@ -113,7 +113,10 @@ def add_to_material(material, group):
     shader = light.outputs[0]
 
     # What can be seen through a surface already has its own fog.
-    alpha = surface.node.inputs.get("Alpha")
+    shaded = surface.node
+    if shaded.type == "ADD_SHADER" and shaded.inputs[0].links:
+        shaded = shaded.inputs[0].links[0].from_node  # The other one is a reflection
+    alpha = shaded.inputs.get("Alpha")
     if alpha and (alpha.links or alpha.default_value < 1):
         clear = add("ShaderNodeBsdfTransparent", 1, 3)
         cover = add("ShaderNodeMixShader", 2, 2)

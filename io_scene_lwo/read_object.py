@@ -16,7 +16,13 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-from .gen_material import use_nodes, use_old_glossiness, use_stored_paths
+from .gen_material import (
+    add_reflection_clips,
+    use_nodes,
+    use_old_glossiness,
+    use_reflection_images,
+    use_stored_paths,
+)
 from .lwo_strut.lwoObject import lwoObject
 
 
@@ -35,6 +41,7 @@ def read_object(filepath, ch, find_image=None):
     try:
         lwo = lwoObject(filepath)
         lwo.read(ch)
+        add_reflection_clips(lwo)
         lwo.resolve_clips()
         if find_image:
             for clip, path in lwo.clips.items():
@@ -44,7 +51,10 @@ def read_object(filepath, ch, find_image=None):
         use_old_glossiness(lwo)
         use_nodes(lwo, ch.images)
         # A script can set cancel_search to leave missing images out.
+        reflected = use_reflection_images(lwo, ch.images)
         missing = [] if cancel_search else use_stored_paths(lwo)
+        if not cancel_search:
+            missing = sorted({*missing, *reflected})
     finally:
         ch.cancel_search = cancel_search
     return lwo, missing
