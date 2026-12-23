@@ -44,3 +44,9 @@ def drop(monkeypatch, name, **options):
 def test_drop_a_file(monkeypatch, name):
     path = f"/folder/file.{name}"
     assert drop(monkeypatch, name, filepath=path) == [path]
+
+
+def test_drop_more_files(monkeypatch):
+    files = [{"name": "a.lwo"}, {"name": "b.lwo"}]
+    titles = drop(monkeypatch, "lwo", filepath="/folder/a.lwo", files=files)
+    assert titles == ["Import 2 files"]

@@ -49,8 +49,8 @@
 import os
 
 import bpy
-from bpy.props import BoolProperty, StringProperty
-from bpy.types import Operator
+from bpy.props import BoolProperty, CollectionProperty, StringProperty
+from bpy.types import Operator, OperatorFileListElement
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from .construct_mesh import build_objects
@@ -116,11 +116,14 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
 
     bl_idname = "import_scene.lwo"
     bl_label = "Import LWO"
-    bl_description = "Import a LightWave Object file"
+    bl_description = "Import LightWave Object files"
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default="*.lwo;*.lwo2", options={"HIDDEN"})
-    # ImportHelper.invoke_popup needs this, it fails on a dropped file without it.
-    files = ()
+    # Blender sets these to all of the files that are chosen or dropped.
+    directory: StringProperty(subtype="DIR_PATH", options={"HIDDEN", "SKIP_SAVE"})
+    files: CollectionProperty(
+        type=OperatorFileListElement, options={"HIDDEN", "SKIP_SAVE"}
+    )
 
     CONTENT_FOLDER: StringProperty(
         name="Content Folder",
@@ -166,24 +169,50 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
             self.report({"ERROR"}, f"Content folder not found: {folder}")
             return {"CANCELLED"}
 
-        try:
-            finder = FileFinder(self.filepath, folder)
-            lwo, missing = read_object(self.filepath, ch, finder.find)
-            build_objects(lwo, ch)
-        except lwoUnsupportedFileException as err:
-            self.report({"ERROR"}, str(err))
-            return {"CANCELLED"}
-        except Exception as err:
-            self.report({"ERROR"}, f"Import failed: {err}")
+        paths = self.get_paths()
+        # They are in the same folder, so what is found for one is kept for the rest.
+        finder = FileFinder(paths[0], folder)
+        errors = {}
+        images = set()
+        for path in paths:
+            try:
+                lwo, missing = read_object(path, ch, finder.find)
+                build_objects(lwo, ch)
+                images.update(missing)
+            except lwoUnsupportedFileException as err:
+                errors[path] = str(err)
+            except Exception as err:
+                errors[path] = f"Import failed: {err}"
+
+        failed = [os.path.basename(path) for path in errors]
+        if len(errors) == len(paths):
+            if len(paths) == 1:
+                self.report({"ERROR"}, errors[paths[0]])
+            else:
+                self.report({"ERROR"}, f"Files not imported: {list_names(failed)}")
             return {"CANCELLED"}
 
-        if missing:
-            self.report(
-                {"WARNING"},
-                f"Images not found: {list_names(missing)}. Set the Content Folder "
-                "to look for them in another folder",
+        messages = []
+        if errors:
+            for path, error in errors.items():
+                print(f"WARNING: {path}: {error}")
+            messages.append(f"Files not imported: {list_names(failed)}")
+        if images:
+            messages.append(
+                f"Images not found: {list_names(sorted(images))}. Set the Content "
+                "Folder to look for them in another folder"
             )
+        if messages:
+            self.report({"WARNING"}, ". ".join(messages))
         return {"FINISHED"}
+
+    def get_paths(self):
+        """Return the paths of the files that are chosen."""
+        names = [file.name for file in self.files if file.name]
+        if not names:
+            return [self.filepath]
+        folder = self.directory or os.path.dirname(self.filepath)
+        return [os.path.join(folder, name) for name in names]
 
     def menu_func(self, context):  # gui: no cover
         self.layout.operator(IMPORT_OT_lwo.bl_idname, text="LightWave Object (.lwo)")
