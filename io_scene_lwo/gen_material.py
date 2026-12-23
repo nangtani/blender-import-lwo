@@ -242,6 +242,11 @@ class _layer:
             self.center = position.cntr[:3]
             self.size = position.size[:3]
             self.rotation = position.rota[:3]
+        if self.pattern:
+            # Y and Z are swapped in Blender. A size of zero is one that isn't set.
+            x, y, z = (size or 1.0 for size in self.size)
+            self.pattern.size = (x, z, y)
+            self.pattern.axis = {0: 0, 1: 2, 2: 1}.get(self.axis, 2)
 
 
 def get_kind(surf):
