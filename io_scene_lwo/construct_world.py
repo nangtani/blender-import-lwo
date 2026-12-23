@@ -276,6 +276,7 @@ class _backdrop:
             uvname="",
             center=center,
             size=size,
+            repeat=(1.0, 1.0),
             rotation=values.get("rotation", BLACK),
         )
         image = self.load(still.lines[0].strip('"'))

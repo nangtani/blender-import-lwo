@@ -27,6 +27,7 @@ from mathutils import Euler, Matrix, Vector
 
 from .construct_animation import animate_hidden, animate_item, animate_setting
 from .construct_bones import build_rigs
+from .construct_color import set_colors
 from .construct_dissolve import add_dissolves
 from .construct_driver import _animator
 from .construct_fog import add_fog
@@ -58,6 +59,19 @@ LIGHT_PLUGINS = {
 # Before this version an intensity of 1 lit a white surface fully. Since then it is
 # the irradiance, which has to be pi for that.
 PHYSICAL_VERSION = 8
+
+# Before version 3 the size of the image is a number, for how much larger it is than
+# the one of a video format.
+SIZES = {-1: 0.25, 0: 0.5, 1: 1.0, 2: 2.0, 3: 4.0}
+# The width, height and shape of a pixel of these formats, by their number. That isn't
+# documented, only 2 is known from old scenes. The others are what lws2blend has.
+FORMATS = {
+    0: (752, 480, 0.86),
+    1: (720, 486, 0.9),
+    2: (640, 480, 1.0),
+    3: (720, 576, 1.0667),
+    4: (768, 576, 1.0),
+}
 
 # How many frames are used to find out how far a camera sees
 SAMPLES = 9
@@ -254,6 +268,59 @@ def set_light(light, item, version, time, distance):
     return strength
 
 
+def add_falloff(light, item, time, distance):
+    """Let a light get weaker with the distance as it does in LightWave.
+
+    Only Cycles uses this. At the distance that set_light has used for the strength it
+    doesn't change anything, so the light is about the same in EEVEE.
+    """
+    size = get_value(item, time, 0.0, "LightRange")
+    if "SUN" == light.type or (item.falloff and (size <= 0 or item.falloff > 2)):
+        return
+    if 1 == item.falloff:
+        distance = min(distance, size / 2)
+    elif 2 == item.falloff:
+        distance = min(distance, size)
+    if distance <= 0:
+        return
+    light.use_nodes = True
+    tree = light.node_tree
+    tree.nodes.clear()
+
+    def math_node(operation, a, b, x):
+        node = tree.nodes.new("ShaderNodeMath")
+        node.operation = operation
+        node.location = (x, 0)
+        for socket, value in zip(node.inputs, (a, b), strict=False):
+            if isinstance(value, bpy.types.NodeSocket):
+                tree.links.new(value, socket)
+            else:
+                socket.default_value = value
+        return node.outputs[0]
+
+    paths = tree.nodes.new("ShaderNodeLightPath")
+    # Blender divides by the square of the distance, so that is multiplied by it here.
+    ray = math_node("DIVIDE", paths.outputs["Ray Length"], distance, 200)
+    value = ray
+    if 2 != item.falloff:
+        value = math_node("MULTIPLY", ray, ray, 400)
+    if 1 == item.falloff:
+        # What is left at each distance, it is 1 at the one that the strength is for.
+        slope = distance / (size - distance)
+        rest = math_node(
+            "SUBTRACT", 1 + slope, math_node("MULTIPLY", ray, slope, 600), 800
+        )
+        value = math_node(
+            "MULTIPLY", value, math_node("MAXIMUM", rest, 0.0, 1000), 1200
+        )
+    emission = tree.nodes.new("ShaderNodeEmission")
+    emission.location = (1400, 0)
+    output = tree.nodes.new("ShaderNodeOutputLight")
+    output.location = (1600, 0)
+    tree.links.new(value, emission.inputs["Strength"])
+    tree.links.new(emission.outputs[0], output.inputs["Surface"])
+
+
 def animate_light(animator, light, item, strength):
     """strength is the one in Blender for an intensity of 1."""
     keywords = ("LightIntensity", "LgtIntensity")
@@ -358,6 +425,25 @@ def get_bounds(objects):
     return (low + high) / 2, (high - low).length / 2
 
 
+def get_frame_size(lws, item):
+    """Return the size of the image and the shape of a pixel, or None for each."""
+    size, aspect = item.frame_size, item.pixel_aspect
+
+    def find(keyword):
+        number = item.number(keyword)
+        return lws.number(keyword) if number is None else number
+
+    resolution, kind = find("Resolution"), find("PixelAspectRatio")
+    if lws.version >= 3 or resolution is None:
+        return size, aspect
+    # A kind of -1 is one with its own shape.
+    width, height, shape = FORMATS.get(kind, FORMATS[2])
+    if -1 == kind:
+        shape = find("CustomPixelRatio") or 1.0
+    scale = SIZES.get(resolution, 1.0)
+    return size or (round(width * scale), round(height * scale)), aspect or shape
+
+
 def set_scene(scene, lws, frame, camera):
     """Use the settings of the file for the Blender scene."""
     # Blender only has whole numbers, with a number to divide them by.
@@ -371,13 +457,14 @@ def set_scene(scene, lws, frame, camera):
         return
     ob, item = camera
     scene.camera = ob
-    if item.frame_size and min(item.frame_size) > 0:
-        scene.render.resolution_x, scene.render.resolution_y = item.frame_size
+    size, aspect = get_frame_size(lws, item)
+    if size and min(size) > 0:
+        scene.render.resolution_x, scene.render.resolution_y = size
         scene.render.resolution_percentage = 100
-    if item.pixel_aspect and item.pixel_aspect > 0:
+    if aspect and aspect > 0:
         # Neither of them can be less than 1.
-        scene.render.pixel_aspect_x = max(item.pixel_aspect, 1.0)
-        scene.render.pixel_aspect_y = max(1 / item.pixel_aspect, 1.0)
+        scene.render.pixel_aspect_x = max(aspect, 1.0)
+        scene.render.pixel_aspect_y = max(1 / aspect, 1.0)
 
 
 def add_items(lws, objects, collection, animator):
@@ -526,6 +613,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
             distance = (ob.matrix_world.translation - middle).length
             distance = max(distance, radius / 10)
             strength = set_light(ob.data, item, lws.version, time, distance)
+            add_falloff(ob.data, item, time, distance)
             animator.strengths[item.id] = strength
     set_clip_end(built, meshes)
 
@@ -542,6 +630,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
         for name in missing:
             if name not in result.images:
                 result.images.append(name)
+        set_colors(context.scene, lws, set(bpy.data.materials) - materials)
     set_stars(built, context.scene, camera[0] if camera else None)
     add_dissolves(animator, built, materials, use_animation)
     if use_animation:
