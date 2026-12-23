@@ -529,6 +529,142 @@ def test_image_on_diffuse(folder, has_color):
     check_layout(shader.id_data.nodes)
 
 
+def surface_shader(**textures):
+    """Return the shader of a surface with an image on some of its channels."""
+    delete_everything()
+    base = addon_module("lwo_strut.lwoBase")
+    surf = base._obj_surf()
+    surf.diff, surf.spec, surf.lumi, surf.glos = 0.75, 0.25, 0.5, 0.125
+    for channel, options in textures.items():
+        texture = base._surf_texture()
+        texture.channel, texture.image = channel, SOURCE
+        for name, value in options.items():
+            setattr(texture, name, value)
+        surf.textures[channel] = [texture]
+    material = addon_module("gen_material").lwo2cycles(surf)
+    nodes = material.mat.node_tree.nodes
+    (shader,) = [n for n in nodes if n.type == "BSDF_PRINCIPLED"]
+    check_layout(nodes)
+    return shader, material
+
+
+def mix_values(mix):
+    """Return the factor of a Mix node, and the value of what is below."""
+    below = next(i for i in mix.inputs if i.type == "RGBA")
+    return mix.inputs[0].default_value, below.default_value[0]
+
+
+def test_images_on_the_values_of_a_surface():
+    shader, _ = surface_shader(
+        SPEC={"opac": 0.5}, LUMI={"opac": 2.0}, DIFF={"opac": 0.25}, GLOS={"opac": 0.5}
+    )
+    specular = source(shader.inputs["Specular IOR Level"])
+    assert mix_values(specular) == (0.5, 0.25)
+    glow = source(shader.inputs["Emission Strength"])
+    assert mix_values(glow) == (2.0, 0.5)
+    assert not glow.clamp_factor
+    assert tuple(shader.inputs["Emission Color"].default_value) == WHITE + (1.0,)
+    color, diffuse = diffuse_nodes(shader)
+    assert mix_values(diffuse) == (0.25, 0.75)
+    scale = source(shader.inputs["Roughness"])
+    power = source(scale.inputs[0])
+    assert mix_values(source(power.inputs[1])) == (0.5, 0.125)
+    # The default glossiness of 40% has about the default roughness of Blender.
+    roughness = scale.inputs[1].default_value * power.inputs[0].default_value ** 0.4
+    assert roughness == pytest.approx(0.42, abs=0.01)
+
+
+def test_values_without_an_image_keep_the_defaults():
+    shader, _ = surface_shader(COLR={})
+    assert shader.inputs["Specular IOR Level"].default_value == 0.5
+    assert shader.inputs["Roughness"].default_value == 0.5
+    assert shader.inputs["Emission Strength"].default_value == 0.0
+    assert source(shader.inputs["Base Color"]).type == "TEX_IMAGE"
+    assert not shader.inputs["Normal"].is_linked
+
+
+def test_light_has_the_color_without_the_diffuse_value():
+    shader, _ = surface_shader(COLR={}, LUMI={}, DIFF={})
+    color, _ = diffuse_nodes(shader)
+    assert source(color) == source(shader.inputs["Emission Color"])
+
+
+@pytest.mark.parametrize("amplitude", [0.5, -0.5])
+def test_projected_bumps(amplitude):
+    """How high they are depends on the size of the image."""
+    gen_material = addon_module("gen_material")
+    position = addon_module("lwo_strut.lwoBase")._surf_position()
+    position.size = (4.0, 2.0, 1.0, 0)
+    options = {"projection": 0, "tamp": amplitude, "position": position}
+    shader, material = surface_shader(BUMP=options)
+    bump = source(shader.inputs["Normal"])
+    distance = gen_material.BUMP_HEIGHT * 0.5 * 4.0
+    assert bump.inputs["Distance"].default_value == pytest.approx(distance)
+    assert bump.invert == (amplitude < 0)
+    assert not material.bumps
+
+
+def test_bumps_with_uv_map():
+    """The mesh has the size of the image, here it is repeated twice on 6 m."""
+    gen_material = addon_module("gen_material")
+    shader, material = surface_shader(BUMP={"tamp": 1.0})
+    bump = source(shader.inputs["Normal"])
+    me = bpy.data.meshes.new("plane")
+    me.from_pydata([(0, 0, 0), (6, 0, 0), (6, 6, 0), (0, 6, 0)], [], [(0, 1, 2, 3)])
+    gen_material.scale_bumps(material, me, 0)
+    assert material.bumps  # Without a UV map it has to wait for another mesh
+    uvs = me.uv_layers.new().data
+    for uv, value in zip(uvs, [(0, 0), (2, 0), (2, 2), (0, 2)], strict=True):
+        uv.uv = value
+    for _ in range(2):  # The second one doesn't change it
+        gen_material.scale_bumps(material, me, 0)
+        distance = bump.inputs["Distance"].default_value
+        assert distance == pytest.approx(gen_material.BUMP_HEIGHT * 3)
+    assert not material.bumps
+
+
+def test_values_in_nodes(folder):
+    """An Invert node can be between the image and the surface."""
+    w = Writer(b"LWO2")
+    nodes = [
+        w.node("Image", "A", w.image("shared.png")),
+        w.node("Image", "B", w.image("glow.png", w.setting(b"IBMP", 0.5))),
+        w.node("NormalMap", "C", w.image("normal.png", w.number(b"IINX", 0))),
+        w.node("Invert", "D"),
+    ]
+    links = [
+        w.link("A", "Color", "D", "In"),
+        w.link("D", "Out", "Surface", "Glossiness"),
+        w.link("A", "Color", "Surface", "Specular"),
+        w.link("A", "Luma", "Surface", "Luminosity"),
+        w.link("B", "Bump", "Surface", "Bump"),
+        w.link("C", "Normal", "Surface", "Normal"),
+    ]
+    w.write(folder / "values.lwo", nodes, links)
+    shader = import_shader(folder / "values.lwo")
+    power = source(source(shader.inputs["Roughness"]).inputs[0])
+    invert = source(power.inputs[1])
+    assert invert.type == "INVERT"
+    assert source(invert.inputs["Color"]).image.name == "shared.png"
+    assert source(shader.inputs["Specular IOR Level"]).type == "TEX_IMAGE"
+    assert source(shader.inputs["Emission Strength"]).type == "RGBTOBW"
+    bump = source(shader.inputs["Normal"])
+    assert source(bump.inputs["Height"]).image.name == "glow.png"
+    assert source(bump.inputs["Normal"]).type == "NORMAL_MAP"
+    distance = addon_module("gen_material").BUMP_HEIGHT * 0.5
+    assert bump.inputs["Distance"].default_value == pytest.approx(distance)
+    check_layout(shader.id_data.nodes)
+
+
+def test_value_node_that_is_not_supported(folder, capfd):
+    w = Writer(b"LWO2")
+    links = [w.link("A", "Color", "Surface", "Specular")]
+    w.write(folder / "blinn.lwo", [w.node("Blinn", "A")], links)
+    shader = import_shader(folder / "blinn.lwo")
+    assert not shader.inputs["Specular IOR Level"].is_linked
+    assert "a Blinn node is not used" in capfd.readouterr().out
+
+
 def test_noise_needs_the_position():
     """It is placed on the object, so the pivot of a layer matters."""
     delete_everything()
@@ -543,7 +679,7 @@ def test_noise_needs_the_position():
     assert not gen_material.is_projected(surf)
     noise = base._surf_texture()
     noise.func, noise.settings = "Turbulence", {"TSML": (0.5,)}
-    surf.textures["Diffuse"] = [noise]
+    surf.textures["DIFF"] = [noise]
     assert gen_material.is_projected(surf)
 
 

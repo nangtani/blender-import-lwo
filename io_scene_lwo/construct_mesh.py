@@ -22,7 +22,7 @@ import bmesh
 import bpy
 import mathutils
 
-from .gen_material import POSITION, get_existing, is_projected, lwo2cycles
+from .gen_material import POSITION, get_existing, is_projected, lwo2cycles, scale_bumps
 from .lwo_strut.lwoBase import _obj_surf
 
 
@@ -373,6 +373,9 @@ def build_layers(lwo, ch, moved=False):
                             if pnt_id == me.loops[li].vertex_index:
                                 uvm.data[li].uv = [u, v]
                                 break
+
+        for slot, surf_key in enumerate(get_surf_tags(layer_data)):
+            scale_bumps(get_material(lwo, ch, surf_key), me, slot)
 
         # Apply the Edge Weighting.
         if len(layer_data.edge_weights) > 0:
