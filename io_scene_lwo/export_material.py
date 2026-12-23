@@ -326,6 +326,10 @@ class SurfaceBuilder:
         if name is None or node.projection != "FLAT":
             self.warn("images without a UV map")
             return None
+        if name not in self.exporter.uv_names.get(self.material.name, ()):
+            # The import can't add more than 8 of them.
+            self.warn("images with a UV map that the object doesn't have")
+            return None
         return name
 
     def get_clip(self, image):
