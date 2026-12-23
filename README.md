@@ -41,6 +41,7 @@ If some images aren't found, the import goes on without them and shows a warning
 * Layers, with their names, pivots and parents
 * Polygons, including keyhole NGONs. Polygons with more than 4 points are split into triangles
 * UV maps, vertex colors, weight maps, morphs, edge weights and vertex normals
+* Polygons that are in a file twice at the same place, for example to have a back, are imported once if nothing about them is different. Cycles would render them black
 * Subpatches and skelegons
 * Materials, as a Principled BSDF with the color of the surface, and the images that are used for it. LWO3 files also have roughness, metallic, specular and luminosity
 

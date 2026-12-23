@@ -21,6 +21,7 @@ import math
 import bmesh
 import bpy
 import mathutils
+import numpy as np
 
 from .gen_material import POSITION, get_existing, is_projected, lwo2cycles, scale_bumps
 from .lwo_strut.lwoBase import _obj_surf
@@ -177,6 +178,78 @@ def collapse_repeated_points(pols):
         pnts = [pnt for j, pnt in enumerate(pol) if pnt != pol[j - 1]]
         if pnts and len(pnts) < len(pol):
             pols[i] = pnts
+
+
+def find_same_place(me):
+    """Return lists of the polygons that have points at exactly the same places."""
+    points = np.empty(3 * len(me.vertices), np.float32)
+    me.vertices.foreach_get("co", points)
+    points += 0.0  # There is a negative zero too
+    _, places = np.unique(points.reshape(-1, 3), axis=0, return_inverse=True)
+    places = places.ravel()
+    if not len(places) or places.max() + 1 == len(places):
+        return []  # Blender removes the ones that use the same points
+
+    corners = np.empty(len(me.loops), np.int32)
+    me.loops.foreach_get("vertex_index", corners)
+    starts = np.empty(len(me.polygons), np.int32)
+    me.polygons.foreach_get("loop_start", starts)
+    # The sum doesn't depend on the order, so that is the same for both sides.
+    numbers = np.random.default_rng(0).integers(
+        2**63, size=len(places), dtype=np.uint64
+    )
+    sums = np.add.reduceat(numbers[places[corners]], starts) if len(starts) else starts
+    order = np.argsort(sums, kind="stable")
+    first = np.flatnonzero(np.diff(sums[order], prepend=~sums[order[:1]]))
+    counts = np.diff(first, append=len(order))
+    return [
+        order[start : start + count].tolist()
+        for start, count in zip(first[counts > 1], counts[counts > 1], strict=True)
+    ]
+
+
+def remove_doubles(bm, groups):
+    """Remove the polygons that are the same as another one, or its other side.
+
+    LightWave only shows the front of a polygon, so objects often have a second one for
+    the back. Blender shows both sides, and the two would be in each other's shadow in
+    Cycles. The ones with another surface, or that a map can make different, stay. So
+    do the points, as other things have their numbers.
+    """
+    loops = bm.loops.layers
+    weights = list(bm.verts.layers.deform)
+    shapes = list(bm.verts.layers.shape)
+
+    def describe(face):
+        return face.material_index, frozenset(
+            (
+                *(
+                    tuple(round(x, 5) + 0.0 for x in loop[layer].uv)
+                    for layer in loops.uv
+                ),
+                *(tuple(loop[x]) for x in (*loops.color, *loops.float_color)),
+                *(tuple(sorted(loop.vert[x].items())) for x in weights),
+                *(tuple(y + 0.0 for y in loop.vert[x]) for x in shapes),
+                *(x + 0.0 for x in loop.vert.co),
+            )
+            for loop in face.loops
+        )
+
+    doubles = []
+    for group in groups:
+        found = set()
+        for index in group:
+            description = describe(bm.faces[index])
+            if description in found:
+                doubles.append(bm.faces[index])
+            found.add(description)
+    for face in doubles:
+        edges = list(face.edges)
+        bm.faces.remove(face)
+        for edge in edges:
+            if not edge.link_faces:
+                bm.edges.remove(edge)
+    return len(doubles)
 
 
 def apply_vertex_normals(me, vnorms):
@@ -397,6 +470,8 @@ def build_layers(lwo, ch, moved=False):
             bm.from_mesh(me)
             if hasattr(bm.faces, "ensure_lookup_table"):
                 bm.faces.ensure_lookup_table()
+            doubles = remove_doubles(bm, find_same_place(me))
+            print(f"{doubles} doubled polygons")
 
             faces = []
             for face in bm.faces:
