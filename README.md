@@ -91,6 +91,7 @@ Choose File > Import > LightWave Scene (.lws), or drag a file into the 3D View. 
 * Lights, with their color, and the cone of spot lights
 * Bones, as an armature for each object that has them. They move the mesh with the weights that LightWave has, from weight maps or the distance to the bones
 * The background: a color, a gradient, or images around the scene. The ambient light is separate from it, as in LightWave
+* Fog
 * The animation of all of these: position, rotation, scale, zoom, and the color, brightness and cone of lights. An object is hidden while it is fully dissolved
 
 These options are available, the others are the same as for objects:
@@ -117,9 +118,11 @@ The brightness of the lights is approximate. Lights in LightWave can get weaker 
 
 The background doesn't light the scene, unless it uses radiosity. In Cycles the background shows in reflections, as it does in LightWave. EEVEE can't separate those from the ambient light, so it reflects the ambient light. How LightWave blends the colors of a gradient isn't known exactly, so that is approximate.
 
+Fog is part of the materials of the objects, as Blender's own fog can't fade into a background like LightWave's does. It is only on what the camera sees directly, not in reflections. The nonlinear types of fog are linear, with a warning.
+
 ## Not supported (yet)
 
-* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
+* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The reflection, translucency and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures other than Fractal Noise, Turbulence, Crumple, Grid and Value, and most gradients. The import prints which ones it left out. The noises have their size and colors from LightWave, but the pattern itself is that of Blender
 

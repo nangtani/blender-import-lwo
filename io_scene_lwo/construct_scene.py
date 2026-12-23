@@ -28,6 +28,7 @@ from mathutils import Euler, Matrix, Vector
 from .construct_animation import animate_hidden, animate_item, animate_setting
 from .construct_bones import build_rigs
 from .construct_driver import _animator
+from .construct_fog import add_fog
 from .construct_follow import FOLLOWER, add_followers, solve_followers
 from .construct_ik import get_parent, rotation, solve, swap
 from .construct_mesh import build_layers
@@ -448,6 +449,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
     for ob in context.selected_objects:
         ob.select_set(False)
 
+    materials = set(bpy.data.materials)
     # The objects of LWO files are added to the active collection.
     collection = bpy.data.collections.new(lws.name)
     context.scene.collection.children.link(collection)
@@ -531,6 +533,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
         )
         set_scene(context.scene, lws, frame, camera)
         context.scene.world, missing, result.backdrops = build_world(lws, finder)
+        result.backdrops += add_fog(lws, built, finder, materials)
         for name in missing:
             if name not in result.images:
                 result.images.append(name)
