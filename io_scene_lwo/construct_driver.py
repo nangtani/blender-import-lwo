@@ -28,6 +28,7 @@ import math
 import bpy
 
 from .construct_animation import add_curve, add_samples, get_frames, is_moving
+from .construct_follow import LEADER
 from .lwo_strut.lwsExpression import ExpressionError, replace
 
 # Blender doesn't keep more characters of the expression of a driver.
@@ -96,7 +97,7 @@ class _animator:
     def __init__(self, lws, frame, solved, collection):
         self.lws = lws
         self.frame = frame  # The one that the scene is at
-        self.solved = solved  # The channels that IK sets
+        self.solved = solved  # The channels that IK sets, and some that follow it
         self.collection = collection
         self.built = {}
         self.rigs = {}
@@ -183,6 +184,7 @@ class _animator:
                     return self.resolve(inner, other, angle, variables, (*using, other))
                 # Nulls are moved to change something else, the others usually aren't.
                 moving = is_moving(other) or (item.id, key) in self.solved
+                moving = moving or part[1].startswith(LEADER)
                 if other and item.kind in ("bone", "object") and not moving:
                     return get_static(other, angle)
                 source = self.find_property(item, key)
@@ -216,14 +218,15 @@ class _animator:
 
     def motion(self, item, frame):
         """The position, angles and scale of an item, with expressions and IK."""
-        position, angles, scale = self.lws.motion(item, frame / self.lws.fps)
-        solved = [self.solved.get((item.id, 3 + i)) for i in range(3)]
-        if any(solved):
-            angles = tuple(
-                x if values is None else values.get(frame, next(iter(values.values())))
-                for x, values in zip(angles, solved, strict=True)
-            )
-        return position, angles, scale
+        motion = self.lws.motion(item, frame / self.lws.fps)
+        channels = [x for part in motion for x in part]
+        for i in range(len(channels)):
+            values = self.solved.get((item.id, i))
+            if values:
+                # The first or the last one is used outside of the animation.
+                nearest = min(max(frame, min(values)), max(values))
+                channels[i] = values.get(nearest, channels[i])
+        return tuple(channels[:3]), tuple(channels[3:6]), tuple(channels[6:])
 
     def is_channel_animated(self, item, channel):
         values = self.solved.get((item.id, channel))
@@ -291,7 +294,8 @@ class _animator:
                 )
                 for frame in self.get_frames([envelope])
             ]
-            add_samples(data, path, index, samples)
+            if any(abs(x[1] - samples[0][1]) > 1e-6 for x in samples):
+                add_samples(data, path, index, samples)
 
     def has_expression(self, envelope):
         try:
