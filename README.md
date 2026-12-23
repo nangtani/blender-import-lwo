@@ -111,7 +111,7 @@ The background doesn't light the scene, unless it uses radiosity. In Cycles the 
 
 ## Not supported (yet)
 
-* Movement by plugins, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
+* Movement by plugins, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, the background, fog, and surfaces or displacement that are set in the scene
 * Transparency and reflection maps, and the glossiness, reflection and other values of the older materials that have no image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
