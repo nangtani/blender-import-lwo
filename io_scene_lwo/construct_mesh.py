@@ -181,6 +181,36 @@ def collapse_repeated_points(pols):
             pols[i] = pnts
 
 
+def drop_short_polygons(layer_data):
+    """Take out the polygons with less than 3 points, and return those with 2.
+
+    The stars of a star field are polygons with a single point, Blender crashes on
+    those. Mesh.validate() would remove them, but also the keyhole NGONs. Call this
+    after collapse_repeated_points, it changes the numbers of the polygons.
+    """
+    pols = layer_data.pols
+    kept = [i for i, pol in enumerate(pols) if len(pol) > 2]
+    if len(kept) == len(pols):
+        return []
+
+    numbers = {old: new for new, old in enumerate(kept)}
+    # A surface that has no polygons left stays, as the stars have its number.
+    layer_data.surf_tags = {
+        tag: [numbers[i] for i in indices if i in numbers]
+        for tag, indices in get_surf_tags(layer_data).items()
+    }
+    for maps in (layer_data.uvmaps_vmad, layer_data.colmaps):
+        for data in maps.values():
+            if "FaceMap" in data:
+                data["FaceMap"] = {
+                    numbers[i]: value
+                    for i, value in data["FaceMap"].items()
+                    if i in numbers
+                }
+    layer_data.pols = [pols[i] for i in kept]
+    return [tuple(pol) for pol in pols if len(pol) == 2 and pol[0] != pol[1]]
+
+
 def find_same_place(me):
     """Return lists of the polygons that have points at exactly the same places."""
     points = np.empty(3 * len(me.vertices), np.float32)
@@ -321,9 +351,10 @@ def build_layers(lwo, ch, moved=False):
     for layer_data in lwo.layers:
         stars = find_stars(layer_data, get_surf_tags(layer_data))
         collapse_repeated_points(layer_data.pols)
+        edges = drop_short_polygons(layer_data)
 
         me = bpy.data.meshes.new(layer_data.name)
-        me.from_pydata(layer_data.pnts, [], layer_data.pols)
+        me.from_pydata(layer_data.pnts, edges, layer_data.pols)
         # me.validate()
         if position_surfs & get_surf_names(lwo, layer_data):
             add_positions(me, layer_data.pivot)
@@ -463,11 +494,6 @@ def build_layers(lwo, ch, moved=False):
         # if not 0 == len(ngons):
         # if True:
         if check_ngons:
-            # The stars of a star field are polygons with a single point, Blender
-            # crashes on those. This leaves only the points.
-            if any(len(pol) < 3 for pol in layer_data.pols):
-                me.validate()
-
             bm = bmesh.new()
             bm.from_mesh(me)
             if hasattr(bm.faces, "ensure_lookup_table"):
