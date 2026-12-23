@@ -575,13 +575,49 @@ def test_images_on_the_values_of_a_surface():
     assert roughness == pytest.approx(0.42, abs=0.01)
 
 
-def test_values_without_an_image_keep_the_defaults():
+def test_values_without_an_image():
+    shader, _ = surface_shader()
+    color = shader.inputs["Base Color"].default_value
+    assert tuple(color)[:3] == (0.75, 0.75, 0.75)
+    assert shader.inputs["Specular IOR Level"].default_value == 0.25
+    assert shader.inputs["Emission Strength"].default_value == 0.5
+    assert tuple(shader.inputs["Emission Color"].default_value) == WHITE + (1.0,)
+    assert shader.inputs["Alpha"].default_value == 0.875
+    roughness = addon_module("gen_material").get_roughness(0.125)
+    assert shader.inputs["Roughness"].default_value == pytest.approx(roughness)
+    assert not shader.inputs["Normal"].is_linked
+
+
+def test_plain_diffuse_value_with_an_image_on_the_color():
     shader, _ = surface_shader(COLR={})
+    multiply = source(shader.inputs["Base Color"])
+    assert multiply.blend_type == "MULTIPLY"
+    color, value = (i for i in multiply.inputs if i.type == "RGBA")
+    assert tuple(value.default_value)[:3] == (0.75, 0.75, 0.75)
+    assert source(color) == source(shader.inputs["Emission Color"])
+
+
+@pytest.mark.parametrize("exponent, glossiness", [(16, 0.2), (64, 0.4), (1024, 0.8)])
+def test_glossiness_in_lwob(tmp_path, exponent, glossiness):
+    """It is the exponent of the highlight there, 64 is the default of LWO2."""
+    delete_everything()
+    surf = b"paint\0" + b"GLOS" + struct.pack(">Hh", 2, exponent)
+    data = b"LWOB" + b"SURF" + struct.pack(">I", len(surf)) + surf
+    path = tmp_path / "old.lwo"
+    path.write_bytes(b"FORM" + struct.pack(">I", len(data)) + data)
+    roughness = addon_module("gen_material").get_roughness(glossiness)
+    shader = import_shader(path)
+    assert shader.inputs["Roughness"].default_value == pytest.approx(roughness)
+
+
+def test_material_node_in_lwo2(folder):
+    """It is used instead of the values of the surface."""
+    w = Writer(b"LWO2")
+    links = [w.link("A", "Material", "Surface", "Material")]
+    w.write(folder / "material.lwo", [w.node("Dielectric", "A")], links)
+    shader = import_shader(folder / "material.lwo")
     assert shader.inputs["Specular IOR Level"].default_value == 0.5
     assert shader.inputs["Roughness"].default_value == 0.5
-    assert shader.inputs["Emission Strength"].default_value == 0.0
-    assert source(shader.inputs["Base Color"]).type == "TEX_IMAGE"
-    assert not shader.inputs["Normal"].is_linked
     assert shader.inputs["Alpha"].default_value == 1.0
 
 
@@ -732,7 +768,7 @@ def test_other_materials_keep_the_defaults():
     delete_everything()
     lwo3 = addon_module("lwo_strut.LWO3")
     surf = lwo3._obj_surf3()
-    surf.material = "Standard"
+    surf.material = "Dielectric"
     surf.spec, surf.lumi = 0.9, 2.0
     texture = addon_module("lwo_strut.lwoBase")._surf_texture()
     texture.channel, texture.image = "SPEC", SOURCE
@@ -742,6 +778,25 @@ def test_other_materials_keep_the_defaults():
     assert shader.inputs["Specular IOR Level"].default_value == 0.5
     assert shader.inputs["Emission Strength"].default_value == 0.0
     assert not [n for n in nodes if n.type == "TEX_IMAGE"]
+
+
+def test_standard_material_is_like_the_older_surfaces():
+    delete_everything()
+    surf = addon_module("lwo_strut.LWO3")._obj_surf3()
+    surf.material = "Standard"
+    surf.spec, surf.lumi, surf.diff, surf.tran = 0.75, 2.0, 0.5, 0.25
+    for channel, settings in (("SPEC", {}), ("BUMP", {"IINX": 0})):
+        texture = addon_module("lwo_strut.lwoBase")._surf_texture()
+        texture.channel, texture.image = channel, SOURCE
+        texture.settings = settings
+        surf.textures[channel] = [texture]
+    nodes = addon_module("gen_material").lwo2cycles(surf).mat.node_tree.nodes
+    (shader,) = [n for n in nodes if n.type == "BSDF_PRINCIPLED"]
+    assert source(shader.inputs["Specular IOR Level"]).type == "TEX_IMAGE"
+    assert shader.inputs["Emission Strength"].default_value == 2.0
+    assert shader.inputs["Alpha"].default_value == 0.75
+    assert tuple(shader.inputs["Base Color"].default_value)[:3] == (0.5, 0.5, 0.5)
+    assert not shader.inputs["Normal"].is_linked  # A normal map isn't a height
 
 
 def test_layout():
