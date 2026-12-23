@@ -5,7 +5,6 @@ import math
 
 import bpy
 import pytest
-from blend_helper import delete_everything
 from mathutils import Vector
 
 
@@ -27,23 +26,6 @@ def motion(**channels):
         default = envelope([(0, 1 if i > 5 else 0, 3)])
         lines += [f"Channel {i}", channels.get(name, default)]
     return "\n".join(lines)
-
-
-@pytest.fixture
-def load(tmp_path):
-    """Return a function that writes a scene and imports it."""
-    delete_everything()
-
-    def run(*items, frame=0, **options):
-        lines = ["LWSC", "3", "", "FirstFrame 0", "LastFrame 60"]
-        lines += [f"CurrentFrame {frame}", "FramesPerSecond 30", "", *items]
-        path = tmp_path / "test.lws"
-        path.write_text("\n".join(lines) + "\n")
-        assert bpy.ops.import_scene.lws(filepath=str(path), **options) == {"FINISHED"}
-        return bpy.data.collections["test"].objects
-
-    yield run
-    delete_everything()
 
 
 def go_to(frame):

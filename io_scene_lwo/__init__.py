@@ -264,6 +264,8 @@ class IMPORT_OT_lws(Operator, ImportHelper):
             messages.append(
                 f"{result.plugins} items are moved by plugins, that is left out"
             )
+        if result.expressions:
+            messages.append(f"{result.expressions} expressions can't be used")
         if messages:
             for kind in ("objects", "failed", "images"):
                 for name in getattr(result, kind):

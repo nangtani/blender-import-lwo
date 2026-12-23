@@ -89,6 +89,8 @@ LightWave stores the paths of the objects from its content folder, or from the c
 
 The animation has the same keys as in LightWave, with handles that give the same curve. Curves that repeat have a Cycles modifier. The rotation of a camera or light that has a bank is an exception, that has a key in each frame. Blender's Track To constraint is used for targets.
 
+Expressions become drivers. If they use a slider (a master channel), there is an empty called Sliders with a custom property for each of them. Move these to move the parts that depend on them, for example to turn the nacelles of a ship. If an expression uses something that isn't imported, such as a surface, the keys are used and there is a warning.
+
 The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
 
 ## Not supported (yet)

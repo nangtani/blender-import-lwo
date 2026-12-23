@@ -27,10 +27,13 @@ paths of those.
 import logging
 import math
 import os
+import re
+from itertools import takewhile
 
 from .lwoBase import _lwo_base, _obj_envelope
 from .lwoExceptions import lwoUnsupportedFileException
 from .lwoLogger import LWOLogger
+from .lwsExpression import ExpressionError, evaluate, parse
 
 # The type of an item is the first digit of its ID
 OBJECT = 1
@@ -44,6 +47,21 @@ SHAPES = {0: "TCB", 1: "HERM", 2: "BEZI", 3: "LINE", 4: "STEP", 5: "BEZ2"}
 SHAPES2 = {2: "TCB"}
 
 ENVELOPE = "(envelope)"
+
+# The plugin of an envelope that has an expression, and the names in expressions
+EXPRESSION_LINK = ".EnvExprLink"
+CHANNEL_NAMES = {
+    "position.x": 0,
+    "position.y": 1,
+    "position.z": 2,
+    "rotation.h": 3,
+    "rotation.p": 4,
+    "rotation.b": 5,
+    "scale.x": 6,
+    "scale.y": 7,
+    "scale.z": 8,
+}
+INTENSITY = ("LightIntensity", "LgtIntensity")
 
 # Every type of item can have these
 ITEM_KEYWORDS = {
@@ -373,6 +391,10 @@ class lwsScene(_scene_settings):
 
     settings, envelopes, blocks and plugins have what doesn't belong to an
     item.
+
+    expressions has the text of each expression, by its name. sliders has the
+    envelopes of the channels that don't belong to an item, they are only made to
+    be used in expressions. LightWave calls them master channels.
     """
 
     __slots__ = (
@@ -383,6 +405,9 @@ class lwsScene(_scene_settings):
         "last_frame",
         "current_frame",
         "current_camera",
+        "expressions",
+        "sliders",
+        "slider_ranges",
         *_scene_settings.__slots__,
     )
 
@@ -402,6 +427,11 @@ class lwsScene(_scene_settings):
         self.last_frame = None
         self.current_frame = None  # The frame it was saved at, from version 3
         self.current_camera = None  # Index into the cameras
+        self.expressions = {}
+        self.sliders = {}
+        self.slider_ranges = {}  # Name: (lowest, highest), not every slider has it
+        self.trees = {}  # The expressions that have been parsed
+        self.names = {}  # The items by the names that expressions have for them
 
         self.lines = []
         self.pos = 0
@@ -662,15 +692,20 @@ class lwsScene(_scene_settings):
 
     def read_envelope(self):
         """Read an envelope, from the line after the {."""
+        return self.parse_envelope(self.read_block())
+
+    def parse_envelope(self, lines):
         envelope = _obj_envelope()
-        lines = self.read_block()
         depth = 0
         for i, line in enumerate(lines):
             if line.startswith("{"):
                 depth += 1
                 if 1 == depth and line.startswith("{ ChannelHandler"):
                     name = lines[i + 1].strip('"') if i + 1 < len(lines) else ""
-                    envelope.plugins.append((name, 0, []))
+                    data = list(
+                        takewhile(lambda x: not x.startswith("}"), lines[i + 2 :])
+                    )
+                    envelope.plugins.append((name, 0, data))
             elif line.startswith("}"):
                 depth -= 1
             if depth or line.startswith(("{", "}")):
@@ -763,6 +798,7 @@ class lwsScene(_scene_settings):
         self.current_frame = self.integer("CurrentFrame")
         self.current_camera = self.integer("CurrentCamera")
 
+        self.finish_expressions()
         for item in (self, *self.items):
             if 1 == self.version:
                 envelopes = [e for x in item.envelopes.values() for e in x]
@@ -806,12 +842,170 @@ class lwsScene(_scene_settings):
         light.range = light.number("LightRange")
         cone = light.number("LightConeAngle", "ConeAngle")
         edge = light.number("LightEdgeAngle", "EdgeAngle")
-        light.cone_angle = None if cone is None else math.radians(cone)
-        light.edge_angle = None if edge is None else math.radians(edge)
+        light.cone_angle = self.to_radians(light, cone, "LightConeAngle", "ConeAngle")
+        light.edge_angle = self.to_radians(light, edge, "LightEdgeAngle", "EdgeAngle")
         color = light.numbers("LightColor")
         if color and 3 == len(color):
             scale = 255 if self.version < 3 else 1
             light.color = tuple(x / scale for x in color)
+
+    def to_radians(self, item, value, *keywords):
+        """Since version 3 a setting is in degrees, but its envelope in radians."""
+        if value is None:
+            return None
+        if self.version >= 3 and any(item.envelopes.get(x) for x in keywords):
+            return value
+        return math.radians(value)
+
+    def finish_expressions(self):
+        """Find the expressions, the sliders, and the names of the items."""
+        for item in (self, *self.items):
+            for block in item.blocks.get("GraphEditorData", []):
+                for line in block:
+                    match = re.match(r'Expression "(.*?)" "(.*)" \d+$', line)
+                    if match:
+                        self.expressions.setdefault(match[1], match[2])
+            for plugin in item.plugins:
+                if "LW_MasterChannel" == plugin.name:
+                    self.finish_slider(plugin.lines)
+                elif "Sliders" == plugin.name:
+                    self.finish_ranges(plugin.lines)
+
+        found: dict[str, list] = {}
+        for item in self.items:
+            if "bone" == item.kind:
+                continue
+            for name in self.item_names(item):
+                found.setdefault(name, []).append(item)
+        self.add_names(found)
+        # The name of a bone starts with the one of its object.
+        found = {}
+        for name, item in self.names.items():
+            for bone in self.bones:
+                if bone.owner == item.id:
+                    bone_name = bone.text("BoneName") or "Bone"
+                    found.setdefault(f"{name}.{bone_name.lower()}", []).append(bone)
+        self.add_names(found)
+
+    def item_names(self, item):
+        name = (item.text(f"{item.kind.capitalize()}Name") or item.name).lower()
+        if "object" == item.kind:
+            # An object with a single layer doesn't have the layer in its name.
+            layered = f"{name}:layer{item.layer or 1}"
+            return [name, layered] if 1 == (item.layer or 1) else [layered]
+        if item.kind in ("light", "camera"):
+            return [name or item.kind, f"{item.kind}s.{name or item.kind}"]
+        return [name]
+
+    def add_names(self, found):
+        """Items with the same name have a number, in the order of the file."""
+        for name, items in found.items():
+            for i, item in enumerate(items):
+                self.names[f"{name} ({i + 1})" if len(items) > 1 else name] = item
+
+    def finish_slider(self, lines):
+        names = [x.strip('"') for x in lines if x.startswith('"')][:2]
+        starts = [i for i, x in enumerate(lines) if x.startswith("{ Envelope")]
+        if 2 == len(names) and starts:
+            # Some scenes have the same one more than once.
+            name = f"{names[1]}.{names[0]}"
+            envelope = self.parse_envelope(lines[starts[0] + 1 : -1])
+            self.sliders.setdefault(name, envelope)
+
+    def finish_ranges(self, lines):
+        """Read the lowest and highest value that sliders can be moved to."""
+        for group, name, limits in zip(lines, lines[1:], lines[3:], strict=False):
+            values = [to_float(x) for x in limits.split()]
+            if group.startswith('"') and name.startswith('"') and 2 == len(values):
+                if None not in values:
+                    key = f"{group.strip(chr(34))}.{name.strip(chr(34))}"
+                    self.slider_ranges.setdefault(key, tuple(values))
+
+    def get_expression(self, envelope):
+        """Return the tree of the expression of an envelope, None if it has none.
+
+        Raise an ExpressionError if it can't be read. See lwsExpression.py.
+        """
+        for name, _, data in envelope.plugins:
+            if EXPRESSION_LINK == name and data:
+                name = data[-1].strip('"')
+                text = self.expressions.get(name, "").strip()
+                # This is the value of the envelope itself.
+                if not text or "value" == text.lower():
+                    return None
+                if name not in self.trees:
+                    self.trees[name] = parse(text)
+                return self.trees[name]
+        return None
+
+    def find_channel(self, name):
+        """Return the item and the envelope for the name of a channel in an expression.
+
+        The item is None for a slider. The third value is the number of the channel, or
+        a keyword. All of them are None if the scene doesn't have it.
+        """
+        # LightWave adds these if it can't find a channel.
+        name = name.removeprefix(">>>").removesuffix("<<<")
+        for slider, envelope in self.sliders.items():
+            if slider.lower() == name.lower():
+                return None, envelope, slider
+        parts = name.lower().rsplit(".", 2)
+        if 3 == len(parts) and ".".join(parts[1:]) in CHANNEL_NAMES:
+            item = self.names.get(parts[0])
+            index = CHANNEL_NAMES[".".join(parts[1:])]
+            if item and index in item.channels:
+                return item, item.channels[index], index
+        head, _, last = name.lower().rpartition(".")
+        item = self.names.get(head)
+        if item and "light" == item.kind and "intensity" == last:
+            for keyword in INTENSITY:
+                if keyword in item.settings:
+                    return item, (item.envelopes.get(keyword) or [None])[0], keyword
+        return None, None, None
+
+    def evaluate(self, envelope, time, is_angle=False, strict=False, using=()):
+        """Return the value of an envelope at this time, with its expression.
+
+        An envelope with an angle is in radians, but expressions have degrees. The keys
+        are used if an expression has something that isn't in the scene, or with strict
+        there is an ExpressionError.
+        """
+        value = envelope.evaluate(time)
+        if any(envelope is x for x in using):
+            return value  # It depends on itself
+
+        def lookup(part):
+            if "name" == part[0]:
+                own = math.degrees(value) if is_angle else value
+                return {"value": own, "time": time, "frame": time * self.fps}[part[1]]
+            item, other, key = self.find_channel(part[1])
+            if key is None:
+                raise ExpressionError(f"No channel {part[1]!r}")
+            if other is None:
+                return item.number(key)
+            angle = key in (3, 4, 5)
+            result = self.evaluate(other, time, angle, using=(*using, envelope))
+            return math.degrees(result) if angle else result
+
+        try:
+            tree = self.get_expression(envelope)
+            if tree is None:
+                return value
+            result = evaluate(tree, lookup)
+        except ExpressionError as err:
+            if strict:
+                raise
+            self.l.debug(f"Expression isn't used: {err}")
+            return value
+        return math.radians(result) if is_angle else result
+
+    def motion(self, item, time):
+        """The position, rotation and scale of an item, with its expressions."""
+        values = [x for part in item.motion(time) for x in part]
+        for i, envelope in item.channels.items():
+            if i < 9 and envelope.keys and envelope.plugins:
+                values[i] = self.evaluate(envelope, time, 3 <= i <= 5)
+        return tuple(values[:3]), tuple(values[3:6]), tuple(values[6:])
 
     def reference(self, item, name):
         """Return the ID of the parent, target or goal of an item, or None."""

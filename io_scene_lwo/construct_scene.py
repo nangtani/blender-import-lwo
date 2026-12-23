@@ -26,6 +26,7 @@ import bpy
 from mathutils import Euler, Matrix, Vector
 
 from .construct_animation import animate_hidden, animate_item, animate_setting
+from .construct_driver import _animator
 from .construct_mesh import build_layers
 from .read_object import read_object
 
@@ -63,6 +64,7 @@ class _result:
         self.images = []
         self.bones = 0
         self.plugins = 0  # Items that are moved by a plugin
+        self.expressions = 0  # Ones with something that isn't imported
 
 
 def swap(values):
@@ -279,16 +281,17 @@ def set_light(light, item, version, time, distance):
     return strength
 
 
-def animate_light(light, item, version, fps, strength):
+def animate_light(animator, light, item, strength):
     """strength is the one in Blender for an intensity of 1."""
     keywords = ("LightIntensity", "LgtIntensity")
-    animate_setting(light, "energy", item, fps, strength, *keywords)
+    animate_setting(animator, light, "energy", item, strength, *keywords)
+    version = animator.lws.version
     scale = 1 / 255 if version < 3 else 1.0
-    animate_setting(light, "color", item, fps, scale, "LightColor")
+    animate_setting(animator, light, "color", item, scale, "LightColor")
     if "SPOT" == light.type:
         scale = math.radians(2) if version < 3 else 2.0
         keywords = ("LightConeAngle", "ConeAngle")
-        animate_setting(light, "spot_size", item, fps, scale, *keywords)
+        animate_setting(animator, light, "spot_size", item, scale, *keywords)
 
 
 def build_camera(item, time):
@@ -319,9 +322,9 @@ def get_euler(ob, angles, previous=None):
     return matrix.to_euler(ob.rotation_mode, previous)
 
 
-def place(ob, item, time):
+def place(ob, item, motion):
     """Set where an object is, relative to its parent."""
-    position, angles, scale = item.motion(time)
+    position, angles, scale = motion
     if ob.type in ("CAMERA", "LIGHT"):
         ob.rotation_mode = "XYZ"
         # Only area lights have a size. X and Y are across the light.
@@ -423,7 +426,7 @@ def add_items(lws, objects, collection, time):
             # Objects that aren't found get one too, others can be parented to them.
             ob = bpy.data.objects.new(name or "Null", None)
         collection.objects.link(ob)
-        place(ob, item, time)
+        place(ob, item, lws.motion(item, time))
         built[item.id] = (ob, item)
         names.append((ob, name or item.kind.capitalize()))
 
@@ -434,19 +437,19 @@ def add_items(lws, objects, collection, time):
     return built
 
 
-def animate(lws, built, strengths):
-    """Add the animation, strengths has the ones of the lights for an intensity of 1."""
-    for ob, item in built.values():
-        animate_item(ob, item, lws, partial(get_euler, ob))
+def animate(animator):
+    """Add the animation, with keys or drivers."""
+    lws = animator.lws
+    for ob, item in animator.built.values():
+        animate_item(animator, ob, item, partial(get_euler, ob))
         if animate_hidden(ob, item, lws, is_hidden):
             ob.hide_set(False)
         if "LIGHT" == ob.type:
-            strength = strengths[item.id]
-            animate_light(ob.data, item, lws.version, lws.fps, strength)
+            animate_light(animator, ob.data, item, animator.strengths[item.id])
         elif "CAMERA" == ob.type:
             # The lens is this much longer for each step of the zoom.
             scale = ob.data.sensor_height / 2
-            animate_setting(ob.data, "lens", item, lws.fps, scale, "ZoomFactor")
+            animate_setting(animator, ob.data, "lens", item, scale, "ZoomFactor")
 
 
 def set_clip_end(built, meshes):
@@ -526,7 +529,9 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
     if use_animation:
         scene = context.scene
         before = scene.frame_current
-        animate(lws, built, strengths)
+        animator = _animator(lws, built, strengths, collection)
+        animate(animator)
+        result.expressions = animator.failed
         start, end = lws.first_frame or 0, lws.last_frame or 0
         if any(ob.animation_data for ob, _ in built.values()) and end > start:
             for i in range(SAMPLES):

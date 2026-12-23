@@ -171,58 +171,54 @@ def get_frames(lws, envelopes):
     return range(math.floor(min(times)), math.ceil(max(times)) + 1)
 
 
-def animate_rotation(ob, item, lws, get_euler):
+def animate_rotation(animator, ob, item, get_euler):
     """get_euler is a function that returns the rotation for the angles."""
     curves = [item.channels.get(i) for i in range(3, 6)]
     heading, pitch, bank = curves
-    if not any(is_moving(x) for x in curves):
-        return
     if ob.type not in ("CAMERA", "LIGHT"):
         for index, envelope in enumerate((pitch, bank, heading)):
-            if is_moving(envelope):
-                add_curve(ob, "rotation_euler", index, envelope, lws.fps, -1.0)
+            animator.animate(ob, "rotation_euler", index, envelope, -1.0, angle=True)
         return
-    if bank is None or not (is_moving(bank) or any(key[1] for key in bank.keys)):
-        for index, envelope, start in ((0, pitch, math.pi / 2), (2, heading, 0.0)):
-            if is_moving(envelope):
-                add_curve(ob, "rotation_euler", index, envelope, lws.fps, -1.0, start)
+    if not any(animator.is_animated(x) for x in curves):
+        return
+    if not animator.is_animated(bank) and not (bank and any(k[1] for k in bank.keys)):
+        half = math.pi / 2
+        animator.animate(ob, "rotation_euler", 0, pitch, -1.0, half, angle=True)
+        animator.animate(ob, "rotation_euler", 2, heading, -1.0, angle=True)
         return
 
     # Cameras look in another direction in Blender. With a bank there are no angles
     # that change in the same way as the ones in LightWave.
+    lws = animator.lws
     samples = []
     euler = None
-    for frame in get_frames(lws, [x for x in curves if x]):
-        euler = get_euler(item.motion(frame / lws.fps)[1], euler)
+    for frame in animator.get_frames(curves):
+        euler = get_euler(lws.motion(item, frame / lws.fps)[1], euler)
         samples.append((frame, tuple(euler)))
     for index in range(3):
         values = [(frame, angles[index]) for frame, angles in samples]
         add_samples(ob, "rotation_euler", index, values)
 
 
-def animate_item(ob, item, lws, get_euler):
+def animate_item(animator, ob, item, get_euler):
     """Animate the place of an object, relative to its parent."""
     # LightWave has Y up.
     for index, channel in enumerate((0, 2, 1)):
-        envelope = item.channels.get(channel)
-        if is_moving(envelope):
-            add_curve(ob, "location", index, envelope, lws.fps)
-    animate_rotation(ob, item, lws, get_euler)
+        animator.animate(ob, "location", index, item.channels.get(channel))
+    animate_rotation(animator, ob, item, get_euler)
     order = (0, 1, 2) if "LIGHT" == ob.type else (0, 2, 1)
     for index, channel in enumerate(order):
-        envelope = item.channels.get(6 + channel)
-        if is_moving(envelope) and "CAMERA" != ob.type:
-            add_curve(ob, "scale", index, envelope, lws.fps)
+        if "CAMERA" != ob.type:
+            animator.animate(ob, "scale", index, item.channels.get(6 + channel))
 
 
-def animate_setting(data, path, item, fps, scale, *keywords):
+def animate_setting(animator, data, path, item, scale, *keywords):
     """Animate a property with a setting of an item, a color has three envelopes."""
     for keyword in keywords:
         envelopes = item.envelopes.get(keyword, [])
         if envelopes:
             for index, envelope in enumerate(envelopes):
-                if is_moving(envelope):
-                    add_curve(data, path, index, envelope, fps, scale)
+                animator.animate(data, path, index, envelope, scale)
             return
 
 
