@@ -7,7 +7,7 @@ import shutil
 import bpy
 import pytest
 from blend_helper import delete_everything
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 BOX = "tests/basic/src/LWO2/box/box0.lwo"
 UV_BOX = "tests/basic/src/LWO2/box/box1-uv.lwo"
@@ -190,6 +190,85 @@ def test_lights(load):
     assert point.data.energy == pytest.approx(4 * math.pi**2 * 2**2)
     assert spot.data.spot_size == pytest.approx(math.radians(60))
     assert spot.data.spot_blend == pytest.approx(0.5)
+
+
+def get_brightness(distance, path):
+    """Return how bright a white surface is that the light Key shines on."""
+    scene = bpy.context.scene
+    light = bpy.data.objects["Key"]
+    for ob in set(bpy.data.objects) - {light}:
+        bpy.data.objects.remove(ob)
+    light.matrix_world = Matrix.Translation((0, 0, distance))
+    mesh = bpy.data.meshes.new("Floor")
+    points = [(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)]
+    mesh.from_pydata(points, [], [range(4)])
+    material = bpy.data.materials.new("White")
+    material.use_nodes = True
+    tree = material.node_tree
+    tree.nodes.clear()
+    shader = tree.nodes.new("ShaderNodeBsdfDiffuse")
+    shader.inputs["Color"].default_value = (1, 1, 1, 1)
+    output = tree.nodes.new("ShaderNodeOutputMaterial")
+    tree.links.new(shader.outputs[0], output.inputs["Surface"])
+    mesh.materials.append(material)
+    camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 0.01
+    camera.location = (0, 0, 1)
+    for ob in (bpy.data.objects.new("Floor", mesh), camera):
+        scene.collection.objects.link(ob)
+    before = scene.render.engine
+    scene.camera = camera
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    scene.cycles.use_denoising = False
+    scene.render.resolution_x = scene.render.resolution_y = 4
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
+    scene.render.engine = before
+    image = bpy.data.images.load(str(path))
+    value = image.pixels[0]
+    bpy.data.images.remove(image)
+    return value
+
+
+@pytest.mark.parametrize(
+    "falloff, expected",
+    [
+        (0, lambda x: 1),
+        (1, lambda x: max(1 - x / 10, 0)),
+        (2, lambda x: 10 / x),
+        (3, lambda x: (10 / x) ** 2),
+    ],
+)
+@pytest.mark.parametrize("distance", [2, 8, 15])
+def test_falloff(load, tmp_path, falloff, expected, distance):
+    """In Cycles the light is right at each distance, not only at one."""
+    load(add_light(1, f"LightFalloffType {falloff}", "LightRange 10"))
+    value = get_brightness(distance, tmp_path / "out.exr")
+    assert value == pytest.approx(expected(distance), rel=0.02, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "lines, size, aspect",
+    [
+        (["Resolution 1", "PixelAspectRatio 2"], (640, 480), 1),
+        (["Resolution 0", "PixelAspectRatio 2"], (320, 240), 1),
+        (["Resolution 1", "PixelAspectRatio 1"], (720, 486), 0.9),
+        (["Resolution 1", "PixelAspectRatio -1", "CustomPixelRatio 2"], (640, 480), 2),
+        (["Resolution 2", "CustomSize 800 600", "PixelAspectRatio 2"], (800, 600), 1),
+    ],
+)
+def test_old_size(load, lines, size, aspect):
+    """Version 1 has numbers for the size and the shape of the pixels."""
+    camera = ["ShowCamera 1", "CameraMotion (unnamed)", "  9", "  1"]
+    camera += ["  0 0 0 0 0 0 1 1 1", "  0 0 0 0 0", "EndBehavior 1"]
+    load(*camera, *lines, version=1)
+    render = bpy.context.scene.render
+    assert (render.resolution_x, render.resolution_y) == size
+    ratio = render.pixel_aspect_x / render.pixel_aspect_y
+    assert ratio == pytest.approx(aspect)
 
 
 def test_target(load):

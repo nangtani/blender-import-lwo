@@ -26,6 +26,7 @@ from types import SimpleNamespace
 import bpy
 from mathutils import Euler, Matrix
 
+from .ilbm import decode, is_ilbm
 from .lwo_strut.LWO1 import _surf_texture_5
 from .lwo_strut.lwoBase import _surf_texture
 from .patterns import add_math, add_pattern, read_pattern
@@ -73,7 +74,7 @@ PLANAR = (
 WRAPPED = (
     ((0, 1, 0), (0, 0, 1), (1, 0, 0)),
     ((-1, 0, 0), (0, -1, 0), (0, 0, 1)),
-    ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
+    ((-1, 0, 0), (0, 0, 1), (0, 1, 0)),
 )
 UNCHANGED = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
 
@@ -86,6 +87,8 @@ PROJECTIONS = {
     3: ("BOX", (UNCHANGED,) * 3),
 }
 UV_PROJECTION = 5
+# The node groups for images that are repeated around an axis, Blender can't do that.
+WRAPS = {1: "LightWave Cylinder", 2: "LightWave Sphere"}
 
 # The mesh attribute with where the points are without the pivot of the layer.
 POSITION = "lwo_position"
@@ -236,6 +239,7 @@ class _layer:
             self.center = getattr(texture, "cntr", None) or (0.0, 0.0, 0.0)
             self.size = getattr(texture, "size", None) or (1.0, 1.0, 1.0)
             self.rotation = (0.0, 0.0, 0.0)
+            repeat = (getattr(texture, "tfp0", None), getattr(texture, "tfp1", None))
         else:
             position = texture.position
             self.projection = texture.projection
@@ -248,6 +252,12 @@ class _layer:
             self.center = position.cntr[:3]
             self.size = position.size[:3]
             self.rotation = position.rota[:3]
+            repeat = (getattr(texture, "wrpw", None), getattr(texture, "wrph", None))
+        # How often the image goes around the axis, and from pole to pole of a sphere
+        self.repeat = (1.0, 1.0)
+        if self.projection in WRAPS and not self.pattern:
+            width, height = (x or 1.0 for x in repeat)
+            self.repeat = (width, height if self.projection == 2 else 1.0)
         if self.pattern:
             # Y and Z are swapped in Blender. A size of zero is one that isn't set.
             x, y, z = (size or 1.0 for size in self.size)
@@ -570,6 +580,33 @@ def use_stored_paths(lwo):
     return sorted(names)
 
 
+def load_ilbm(image_path):
+    """Return a new image from an Amiga ILBM file, or None if it is something else.
+
+    Blender can't open those, so the image is saved in the .blend file.
+    """
+    with open(image_path, "rb") as f:
+        if not is_ilbm(f.read(12)):
+            return None
+        f.seek(0)
+        data = f.read()
+    try:
+        width, height, pixels = decode(data)
+        if not width or not height:
+            return None
+    except Exception as err:
+        print(f"WARNING: {image_path} can't be read: {err}")
+        return None
+    image = bpy.data.images.new(os.path.basename(image_path), width, height, alpha=True)
+    # LightWave doesn't use the transparent color of these.
+    image.alpha_mode = "CHANNEL_PACKED"
+    # The first row is at the top, in Blender it is at the bottom.
+    image.pixels.foreach_set((pixels[::-1] / 255.0).astype("float32").ravel())
+    image.filepath_raw = image_path
+    image.pack()
+    return image
+
+
 def load_image(image_path, has_colors=True):
     """Return the image at a path, it is only loaded once.
 
@@ -583,7 +620,7 @@ def load_image(image_path, has_colors=True):
             if image.colorspace_settings.is_data != has_colors:
                 return image
     if os.path.isfile(image_path):
-        image = bpy.data.images.load(image_path)
+        image = load_ilbm(image_path) or bpy.data.images.load(image_path)
     else:
         # Blender can look for it later, with Find Missing Files.
         image = bpy.data.images.new(basename, 1, 1)
@@ -662,6 +699,78 @@ def add_gradient(tree, gradient, output):
     return output, [ramp, mix]
 
 
+def get_wrap(projection):
+    """Return the node group that wraps an image around the Z axis, with repeats.
+
+    It does the same as Blender's own Tube and Sphere projections. The place in the
+    image is multiplied by how often it is repeated.
+    """
+    name = WRAPS[projection]
+    tree = bpy.data.node_groups.get(name)
+    if tree:
+        return tree
+    tree = bpy.data.node_groups.new(name, "ShaderNodeTree")
+    tree.interface.new_socket("Vector", in_out="INPUT", socket_type="NodeSocketVector")
+    for socket in ("Width", "Height"):
+        tree.interface.new_socket(
+            socket, in_out="INPUT", socket_type="NodeSocketFloat"
+        ).default_value = 1.0
+    tree.interface.new_socket("Vector", in_out="OUTPUT", socket_type="NodeSocketVector")
+    inputs = tree.nodes.new("NodeGroupInput")
+    outputs = tree.nodes.new("NodeGroupOutput")
+    row = [inputs]
+
+    def math_node(operation, a, b=0.0, c=0.0):
+        node = tree.nodes.new("ShaderNodeMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, (a, b, c), strict=True):
+            if isinstance(value, float):
+                socket.default_value = value
+            else:
+                tree.links.new(value, socket)
+        row.append(node)
+        return node.outputs[0]
+
+    separate = tree.nodes.new("ShaderNodeSeparateXYZ")
+    row.append(separate)
+    tree.links.new(inputs.outputs["Vector"], separate.inputs[0])
+    # The middle of the image is at 0.5.
+    x, y = (math_node("SUBTRACT", separate.outputs[i], 0.5) for i in range(2))
+    z = separate.outputs[2]
+    angle = math_node("ARCTAN2", x, y)
+    u = math_node("MULTIPLY_ADD", angle, -0.5 / math.pi, 0.5)
+    u = math_node("MULTIPLY", u, inputs.outputs["Width"])
+    # Around the axis it is always repeated, also if the image has an end.
+    u = math_node("FRACT", u)
+    v = z
+    if projection == 2:
+        square = math_node("MULTIPLY_ADD", x, x, math_node("MULTIPLY", y, y))
+        height = math_node("SUBTRACT", z, 0.5)
+        pitch = math_node("ARCTAN2", height, math_node("SQRT", square))
+        # LightWave starts at the top.
+        down = math_node("MULTIPLY_ADD", pitch, -1.0 / math.pi, 0.5)
+        down = math_node("MULTIPLY", down, inputs.outputs["Height"])
+        v = math_node("SUBTRACT", 1.0, math_node("FRACT", down))
+    combine = tree.nodes.new("ShaderNodeCombineXYZ")
+    tree.links.new(u, combine.inputs["X"])
+    tree.links.new(v, combine.inputs["Y"])
+    tree.links.new(combine.outputs[0], outputs.inputs["Vector"])
+    for i, node in enumerate((*row, combine, outputs)):
+        node.location = (200 * i, 0)
+    return tree
+
+
+def add_wrap(tree, layer, output):
+    """Add the node that repeats an image around an axis."""
+    wrap = tree.nodes.new("ShaderNodeGroup")
+    wrap.node_tree = get_wrap(layer.projection)
+    wrap.inputs["Width"].default_value, wrap.inputs["Height"].default_value = (
+        layer.repeat
+    )
+    tree.links.new(output, wrap.inputs["Vector"])
+    return wrap
+
+
 def is_placed(layer):
     """Return whether Blender can place a texture like LightWave does."""
     if layer.pattern:
@@ -678,6 +787,9 @@ def add_image(tree, layer, image, has_pivot):
     if layer.projection in PROJECTIONS:
         texture.projection, turns = PROJECTIONS[layer.projection]
         row = add_mapping(tree, layer, turns[layer.axis], has_pivot) + row
+        if layer.repeat != (1.0, 1.0):
+            texture.projection = "FLAT"
+            row.insert(-1, add_wrap(tree, layer, row[-2].outputs["Vector"]))
         tree.links.new(row[-2].outputs["Vector"], texture.inputs["Vector"])
     elif layer.uvname:
         uv_map = tree.nodes.new("ShaderNodeUVMap")

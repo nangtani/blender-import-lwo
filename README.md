@@ -66,12 +66,15 @@ A surface without an image for one of these has the plain value from LightWave. 
 
 Some things can look different from LightWave:
 
-* The number of times that an image wraps around a cylinder or sphere isn't used, it always wraps once
 * Cubic projections can be turned on the top and bottom of an object
 * Projections use the pivot of a layer as their origin
 * The seam of cylindrical and spherical projections can be at another side
 
 Other programs can't use the projections, so turn on Projections to UV Maps if you want to export the object. The UV maps are called Projection 1, Projection 2 and so on. For planar and cubic projections they give the same result. Images around a cylinder or sphere can be distorted on large polygons, and on those at the ends. An image stays projected, with a warning in the console, if the mesh would get more than 8 UV maps, or if it has to be repeated around the object but not along it. Procedural textures don't get a UV map. Don't combine this with Use Existing Materials, as the meshes that are imported later don't get the UV maps.
+
+Images that wrap around a cylinder or sphere more than once use a node group, LightWave Cylinder or LightWave Sphere, that has the number of times.
+
+IFF images of the Amiga (ILBM) can be used too. Blender can't open those, so they are stored in the .blend file.
 
 Front projections, and images that are missing or that Blender can't open, are added to the material but not connected.
 
@@ -105,7 +108,7 @@ These options are available, the others are the same as for objects:
 
 * **Content Folder:** the folder to look for the objects and images in, with all of the folders inside it
 * **Animation:** imports the animation. Without it the scene is as it was at the frame that it was saved on
-* **Scene Settings:** uses the resolution, frame rate, frames, camera, background and ambient light of the file for the Blender scene
+* **Scene Settings:** uses the resolution, frame rate, frames, camera, background, ambient light and color spaces of the file for the Blender scene
 
 LightWave stores the paths of the objects from its content folder, or from the computer that the scene was saved on. The addon looks for those paths in the folder of the scene and up to four folders above it. After that it looks for files with the same name in the folder of the project, that is the one that has the `Scenes` folder. Set the Content Folder if the files are somewhere else. An object that isn't found is replaced by an empty, and there is a warning with the names.
 
@@ -121,7 +124,9 @@ Values that are run by another item with the Cycler plugin, for example to open 
 
 Items that get to a goal with inverse kinematics (IK) have a key in each frame, and there is no IK in Blender to change that with. LightWave's own method isn't known, so the angles can be different if there is more than one way to reach the goal.
 
-The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
+In Cycles the lights get weaker with the distance as they do in LightWave, with nodes in the light. EEVEE doesn't use those, there the brightness only matches at one distance: the middle of the scene, or closer if the light doesn't get that far.
+
+LightWave 11 and older don't convert the colors of images and renders, and newer scenes are often set to do the same. For those the images are set to Non-Color and the view transform to Raw, so a render has the colors of LightWave. Turn off Scene Settings to keep the ones of Blender. Only the materials and the background of the scene change, not what was there before.
 
 The background doesn't light the scene, unless it uses radiosity. In Cycles the background shows in reflections, as it does in LightWave. EEVEE can't separate those from the ambient light, so it reflects the ambient light. How LightWave blends the colors of a gradient isn't known exactly, so that is approximate.
 

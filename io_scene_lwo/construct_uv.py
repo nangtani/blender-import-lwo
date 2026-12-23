@@ -28,7 +28,7 @@ are the same, but the ones around an axis can be off in the middle of large poly
 import numpy as np
 from mathutils import Euler
 
-from .gen_material import POSITION
+from .gen_material import POSITION, WRAPS
 
 # Blender doesn't have more in a mesh.
 MAX_UV_MAPS = 8
@@ -39,8 +39,9 @@ NAME = "Projection"
 class _projection:
     """A way that images of a material are projected."""
 
-    def __init__(self, kind, steps, has_attribute):
+    def __init__(self, kind, steps, has_attribute, repeat):
         self.kind = kind
+        self.repeat = repeat  # Only for those around an axis
         self.has_attribute = has_attribute  # The position isn't that of the points
         self.steps = []  # What the Mapping nodes do
         for step in steps:
@@ -68,9 +69,16 @@ def get_source(node, kinds):
     return links[0].from_node if links and links[0].from_node.type in kinds else None
 
 
+def get_wrap(texture):
+    """Return the node that repeats an image around an axis, or None."""
+    node = get_source(texture, ("GROUP",))
+    names = WRAPS.values()
+    return node if node and node.node_tree and node.node_tree.name in names else None
+
+
 def get_chain(texture):
     """Return the nodes that project an image, or None if it isn't projected."""
-    center = get_source(texture, ("MAPPING",))
+    center = get_source(get_wrap(texture) or texture, ("MAPPING",))
     place = get_source(center, ("MAPPING",))
     start = get_source(place, ("TEX_COORD", "ATTRIBUTE"))
     return (start, place, center) if start else None
@@ -90,10 +98,15 @@ def find_projections(material):
             for name in ("Location", "Rotation", "Scale")
             for value in step.inputs[name].default_value
         )
-        key = (texture.projection, *values)
+        kind, repeat = texture.projection, (1.0, 1.0)
+        wrap = get_wrap(texture)
+        if wrap:
+            kind = "TUBE" if wrap.node_tree.name == WRAPS[1] else "SPHERE"
+            repeat = tuple(wrap.inputs[x].default_value for x in ("Width", "Height"))
+        key = (kind, repeat, *values)
         if key not in found:
             has_attribute = start.type == "ATTRIBUTE"
-            found[key] = _projection(texture.projection, steps, has_attribute)
+            found[key] = _projection(kind, steps, has_attribute, repeat)
         found[key].textures.append(texture)
     return list(found.values())
 
@@ -166,7 +179,10 @@ class _corners:
             length = np.linalg.norm(points, axis=1)
             height = points[:, 2] / np.where(length > 0.0, length, 1.0)
             v = 1.0 - np.arccos(np.clip(height, -1.0, 1.0)) / np.pi
-        return np.stack((u, v), axis=1), has_seam
+        width, height = projection.repeat
+        # It starts at the top.
+        uvs = np.stack((u * width, 1.0 - (1.0 - v) * height), axis=1)
+        return uvs, has_seam or projection.repeat != (1.0, 1.0)
 
     def project_box(self, points):
         """Each polygon has the image of the side that it is turned to the most."""
@@ -237,6 +253,9 @@ def find_normal_maps(node):
 def use_uv_map(tree, texture, name):
     """Replace the nodes that project an image."""
     chain = get_chain(texture)
+    wrap = get_wrap(texture)
+    if wrap:
+        chain = (*chain, wrap)
     node = tree.nodes.new("ShaderNodeUVMap")
     node.uv_map = name
     node.location = chain[-1].location
