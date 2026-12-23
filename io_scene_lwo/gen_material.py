@@ -198,6 +198,16 @@ STANDARD_VALUES = {
     "Refraction Blur": "rblr",
 }
 
+# The values of a Dielectric node in an LWO2 file: the name of its setting in the
+# files of older versions, and its name in those of newer ones.
+DIELECTRIC_VALUES = {
+    "colr": ("COLR", "Color"),
+    "roughness": ("ROUG", "Roughness"),
+    "rind": ("RRET", "Refraction Index"),
+}
+# Its inputs that are used
+DIELECTRIC_INPUTS = {"Color": "COLR", "Roughness": "Roughness", "Normal": "NORM"}
+
 # The noise nodes: the names of their settings for the contrast between the small
 # and the large parts, and for the number of sizes.
 NOISES = {"Turbulence2D": ("TSML", "TFRQ"), "Turbulence": ("TSML", "TFRE")}
@@ -289,10 +299,13 @@ def get_kind(surf):
     if hasattr(surf, "material"):  # Only in LWO3 files
         if surf.material == "Standard":  # The same as the older surfaces
             return "Surface"
-        return "Principled" if surf.material == "Principled BSDF" else "Material"
+        names = {"Principled BSDF": "Principled", "Dielectric": "Dielectric"}
+        return names.get(surf.material, "Material")
     nodes = getattr(surf, "nodes", None)
     if nodes is None or (nodes.root and nodes.root.disabled):
         return "Surface"
+    if nodes.material is not None and nodes.material.name == "Dielectric":
+        return "Dielectric"
     if any(link.name == "Surface" for link in nodes.connections):
         return "Nodes"
     return "Surface"
@@ -528,6 +541,35 @@ def use_standard_material(surf, node):
             setattr(surf, attribute, values[name][0])
 
 
+def use_dielectric(surf, node, images):
+    """Give a surface the values and images of the Dielectric node that it has."""
+    values = read_attributes(node.settings.get("ATTR") or b"")
+    for attribute, (old, name) in DIELECTRIC_VALUES.items():
+        value = node.settings.get(old) or values.get(name)
+        if value:
+            setattr(surf, attribute, value if attribute == "colr" else value[0])
+    surf.textures = {}
+    for link in surf.nodes.connections:
+        channel = DIELECTRIC_INPUTS.get(link.inputname)
+        # The normal can be connected to the surface instead.
+        own = link.name == node.tag.name
+        if not channel or not (own or (link.name, channel) == ("Surface", "NORM")):
+            continue
+        source = surf.nodes.find(link.inputnodename)
+        if source is None:
+            continue
+        source, output, inverted = skip_invert(surf, source, link.inputoutputname)
+        if source.image is None:
+            print(f"WARNING: {surf.name}: a {source.name} node is not used")
+            continue
+        texture = copy.copy(source.image)
+        texture.channel = channel
+        texture.output = output
+        texture.nega = bool(texture.nega) != inverted
+        texture.image = images.get(texture.clipid)
+        surf.textures[channel] = [texture]
+
+
 def get_connections(surf):
     """Return the connections that set the channels of a surface."""
     material = surf.nodes.material
@@ -578,6 +620,8 @@ def use_nodes(lwo, images):
     found for each clip.
     """
     for surf in lwo.surfs.values():
+        if get_kind(surf) == "Dielectric" and not hasattr(surf, "material"):
+            use_dielectric(surf, surf.nodes.material, images)
         if get_kind(surf) != "Nodes":
             continue
         material = surf.nodes.material
@@ -1480,6 +1524,20 @@ def set_material(surf, shader):
     set_values(shader, {"Roughness": surf.roughness, "Metallic": surf.metallic})
 
 
+def set_dielectric(surf, shader):
+    """Set the values of LightWave's glass.
+
+    The color that light gets on its way through it isn't used, Blender only has
+    that for a volume.
+    """
+    values = {
+        "Roughness": getattr(surf, "roughness", None),
+        "IOR": surf.rind,
+        "Transmission Weight": 1.0,
+    }
+    set_values(shader, values)
+
+
 def set_principled(surf, shader):
     """Set the values of LightWave's own Principled BSDF."""
     set_material(surf, shader)
@@ -1489,6 +1547,12 @@ def set_principled(surf, shader):
         "Emission Strength": surf.lumi,
         "Emission Color": None if color is None else (*color, 1.0),
     }
+    if surf.tran:
+        # Something that doesn't bend the light still has highlights in LightWave.
+        if surf.rind and surf.rind > 1.0:
+            values |= {"Transmission Weight": surf.tran, "IOR": surf.rind}
+        else:
+            values["Alpha"] = min(max(1.0 - surf.tran, 0.0), 1.0)
     set_values(shader, values)
 
 
@@ -1499,6 +1563,7 @@ TRANSLATIONS: dict[str, tuple[dict, Callable | None]] = {
     "Surface": (CHANNELS | SURFACE_CHANNELS, set_surface),
     "Nodes": (CHANNELS | SURFACE_CHANNELS, set_surface),  # After use_nodes
     "Material": (CHANNELS, set_material),
+    "Dielectric": (CHANNELS, set_dielectric),
     "Principled": (CHANNELS | PRINCIPLED_CHANNELS, set_principled),
 }
 
