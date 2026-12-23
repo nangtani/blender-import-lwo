@@ -138,6 +138,16 @@ SURFACE_CHANNELS: dict[str, tuple[str | None, bool]] = {
     "DIFF": (None, False),
 }
 
+# The attributes of a surface with the values of these channels. They are None if
+# something is connected instead.
+SURFACE_VALUES = {
+    "SPEC": "spec",
+    "LUMI": "lumi",
+    "GLOS": "glos",
+    "TRAN": "tran",
+    "DIFF": "diff",
+}
+
 # How high the bumps of an image are, as a part of its size on the object. That
 # isn't known for LightWave, this is what looks right.
 BUMP_HEIGHT = 0.002
@@ -219,6 +229,8 @@ class _layer:
 def get_kind(surf):
     """Return the kind of material that a surface has, the key in TRANSLATIONS."""
     if hasattr(surf, "material"):  # Only in LWO3 files
+        if surf.material == "Standard":  # The same as the older surfaces
+            return "Surface"
         return "Principled" if surf.material == "Principled BSDF" else "Material"
     nodes = getattr(surf, "nodes", None)
     if nodes is None or (nodes.root and nodes.root.disabled):
@@ -233,6 +245,11 @@ def get_channels(surf):
     return TRANSLATIONS[get_kind(surf)][0]
 
 
+def is_normal_map(texture):
+    """Return whether an image is from a NormalMap node, only those have IINX."""
+    return "IINX" in (getattr(texture, "settings", None) or {})
+
+
 def get_layers(surf, channel):
     """Return the images on a channel of a surface, the lowest one first."""
     textures = [
@@ -242,6 +259,7 @@ def get_layers(surf, channel):
         if texture.channel == channel and texture.image is not None
         # A procedural texture has the number of a clip too, but doesn't use it.
         and getattr(texture, "type", "IMAP") == "IMAP"
+        and not (channel == "BUMP" and is_normal_map(texture))
         and getattr(texture, "enab", True)
     ]
     textures.sort(key=lambda texture: getattr(texture, "ordinal", None) or b"")
@@ -392,6 +410,13 @@ def use_nodes(lwo, images):
     for surf in lwo.surfs.values():
         if get_kind(surf) != "Nodes":
             continue
+        if any(
+            link.name == "Surface" and link.inputname == "Material"
+            for link in surf.nodes.connections
+        ):
+            # The material is used instead of the values of the surface.
+            for name in SURFACE_VALUES.values():
+                setattr(surf, name, None)
         for link in surf.nodes.connections:
             channel = SURFACE_INPUTS.get(link.inputname)
             node = surf.nodes.find(link.inputnodename)
@@ -401,8 +426,10 @@ def use_nodes(lwo, images):
             if channel in SURFACE_CHANNELS:
                 # The node replaces the images, also when it can't be used.
                 surf.textures[channel] = []
+                if channel in SURFACE_VALUES:
+                    setattr(surf, SURFACE_VALUES[channel], None)
                 node, output, inverted = skip_invert(surf, node, output)
-            if node.image and not (channel == "BUMP" and "IINX" in node.image.settings):
+            if node.image and not (channel == "BUMP" and is_normal_map(node.image)):
                 texture = copy.copy(node.image)
                 texture.channel = channel
                 texture.output = output
@@ -430,6 +457,20 @@ def use_nodes(lwo, images):
                     surf.textures[channel] = [texture]
                 else:
                     print(f"WARNING: {surf.name}: a {node.name} node is not used")
+
+
+def use_old_glossiness(lwo):
+    """Give the surfaces of LWOB files the glossiness that LWO2 files have.
+
+    The old one is the exponent of the highlight: 16 is low, 64 is medium, 256 is
+    high and 1024 is the maximum. lwo_strut divides it by 256, like the others.
+    """
+    if lwo.lwo.file_type not in (b"LWOB", b"LWLO"):
+        return
+    for surf in lwo.surfs.values():
+        if any(block.name == b"GLOS" for block in surf.raw):
+            exponent = max(surf.glos * 256.0, 1.0)
+            surf.glos = (math.log2(exponent) - 2.0) / 10.0
 
 
 def use_stored_paths(lwo):
@@ -749,13 +790,18 @@ def add_noise(tree, texture, socket, has_pivot):
     return [*row, noise, opacity, mix]
 
 
-def add_glossiness(tree, surf, shader, has_pivot):
-    """Use the images on the glossiness of a surface as roughness.
+def get_roughness(glossiness):
+    """Return the roughness for a glossiness.
 
     LightWave's highlight has the exponent 2 ** (10 * glossiness + 2), a roughness
     of (2 / (exponent + 2)) ** (1 / 4) has about the same size. Without that + 2,
     which only matters for the lowest values, it is 2 ** (-(10 * glossiness + 1) / 4).
     """
+    return min(2 ** (-(10 * glossiness + 1) / 4), 1.0)
+
+
+def add_glossiness(tree, surf, shader, has_pivot):
+    """Use the images on the glossiness of a surface, as get_roughness does."""
     power = tree.nodes.new("ShaderNodeMath")
     power.operation = "POWER"
     power.inputs[0].default_value = 2**-2.5
@@ -803,7 +849,8 @@ def add_bumps(tree, surf, shader, has_pivot):
         return rows, []
     layers = get_layers(surf, "BUMP")
     layer = [x for x in layers if x.blend_type and is_placed(x)][-1]
-    height = BUMP_HEIGHT * layer.amplitude * surf.bump
+    amplitude = 1.0 if surf.bump is None else surf.bump
+    height = BUMP_HEIGHT * layer.amplitude * amplitude
     bump.invert = height < 0.0
     unknown = []
     if layer.projection in PROJECTIONS:
@@ -856,7 +903,8 @@ def add_surface_images(tree, surf, shader, has_pivot):
             add_channel_images(tree, surf, channel, socket, False, has_pivot, value)
         )
     # The light has the color of the surface, without the diffuse value.
-    if shader.inputs["Emission Strength"].is_linked:
+    strength = shader.inputs["Emission Strength"]
+    if strength.is_linked or strength.default_value:
         base, emission = shader.inputs["Base Color"], shader.inputs["Emission Color"]
         emission.default_value = (*tuple(base.default_value)[:3], 1.0)
         if base.is_linked:
@@ -870,10 +918,10 @@ def add_surface_images(tree, surf, shader, has_pivot):
 
 
 def add_diffuse(tree, surf, shader, has_pivot):
-    """Multiply the color by the image or noise on the diffuse value of a surface.
+    """Multiply the color by the diffuse value of a surface.
 
-    The Principled BSDF doesn't have a diffuse value. Return a list with the nodes
-    of each image, as add_channel_images does.
+    That is an image, noise or a plain value, the Principled BSDF doesn't have it.
+    Return a list with the nodes of each image, as add_channel_images does.
     """
     base = shader.inputs["Base Color"]
     value = tree.nodes.new("ShaderNodeRGBToBW")
@@ -885,9 +933,16 @@ def add_diffuse(tree, surf, shader, has_pivot):
         rows = add_channel_images(
             tree, surf, "DIFF", socket, False, has_pivot, surf.diff
         )
-    if not socket.is_linked:
+    plain = not socket.is_linked
+    if plain:
         tree.nodes.remove(value)
-        return rows
+        if surf.diff is None or surf.diff == 1.0:
+            return rows
+        if not base.is_linked:
+            color = tuple(base.default_value)
+            values = (min(max(x * surf.diff, 0.0), 1.0) for x in color[:3])
+            base.default_value = (*values, color[3])
+            return rows
 
     multiply = tree.nodes.new("ShaderNodeMix")
     multiply.data_type = "RGBA"
@@ -898,10 +953,14 @@ def add_diffuse(tree, surf, shader, has_pivot):
     a.default_value = base.default_value
     if base.is_linked:
         tree.links.new(base.links[0].from_socket, a)
-    tree.links.new(value.outputs["Val"], b)
     (output,) = (o for o in multiply.outputs if o.type == "RGBA")
     tree.links.new(output, base)
-    rows[-1] += [value, multiply]
+    if plain:
+        b.default_value = (surf.diff, surf.diff, surf.diff, 1.0)
+        rows.append([multiply])
+    else:
+        tree.links.new(value.outputs["Val"], b)
+        rows[-1] += [value, multiply]
     return rows
 
 
@@ -909,6 +968,17 @@ def set_values(shader, values):
     for name, value in values.items():
         if value is not None:
             shader.inputs[name].default_value = value
+
+
+def set_surface(surf, shader):
+    """Set the values of the older materials, besides the diffuse value."""
+    values = {
+        "Specular IOR Level": None if surf.spec is None else min(surf.spec, 1.0),
+        "Emission Strength": surf.lumi,
+        "Roughness": None if surf.glos is None else get_roughness(surf.glos),
+        "Alpha": None if surf.tran is None else min(max(1.0 - surf.tran, 0.0), 1.0),
+    }
+    set_values(shader, values)
 
 
 def set_material(surf, shader):
@@ -932,8 +1002,8 @@ def set_principled(surf, shader):
 # sets the values that aren't images, besides the color. To add another kind, such
 # as that of another renderer, get_kind has to return it.
 TRANSLATIONS: dict[str, tuple[dict, Callable | None]] = {
-    "Surface": (CHANNELS | SURFACE_CHANNELS, None),
-    "Nodes": (CHANNELS | SURFACE_CHANNELS, None),  # After use_nodes
+    "Surface": (CHANNELS | SURFACE_CHANNELS, set_surface),
+    "Nodes": (CHANNELS | SURFACE_CHANNELS, set_surface),  # After use_nodes
     "Material": (CHANNELS, set_material),
     "Principled": (CHANNELS | PRINCIPLED_CHANNELS, set_principled),
 }
@@ -960,7 +1030,7 @@ def lwo2cycles(surf_data, has_pivot=False):
     m.mat.use_nodes = True
     tree = m.mat.node_tree
 
-    color = (surf_data.colr[0], surf_data.colr[1], surf_data.colr[2], surf_data.diff)
+    color = (*surf_data.colr[:3], 1.0)
     # Node names are translated when Blender runs in another language, types are not.
     d = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     d.inputs[0].default_value = color

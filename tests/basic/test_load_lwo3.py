@@ -48,7 +48,10 @@ def material_data(material):
     nodes = material.node_tree.nodes
     (shader,) = [n for n in nodes if n.type == "BSDF_PRINCIPLED"]
     images = [n.image.name for n in nodes if n.type == "TEX_IMAGE"]
-    return tuple(shader.inputs[0].default_value), sorted(images)
+    color = shader.inputs["Base Color"]
+    # With an image the color isn't used, and the diffuse value is in a node.
+    value = None if color.is_linked else tuple(color.default_value)
+    return value, sorted(images)
 
 
 def load(infile, **kwargs):
@@ -112,7 +115,8 @@ def test_lwo3_matches_lwo2(infile, layers, images):
     for name in materials2:
         color2, images2 = materials2[name]
         color3, images3 = materials3[name]
-        assert color2 == pytest.approx(color3)
+        if color2 and color3:
+            assert color2 == pytest.approx(color3)
         if images is not None:
             assert images2 == images3
     if images is not None:
