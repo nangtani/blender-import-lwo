@@ -192,9 +192,7 @@ class IMPORT_OT_lws(Operator, ImportHelper):
 
     bl_idname = "import_scene.lws"
     bl_label = "Import LWS"
-    bl_description = (
-        "Import a LightWave Scene file, as it is at the frame that it was saved on"
-    )
+    bl_description = "Import a LightWave Scene file, with its animation"
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default="*.lws", options={"HIDDEN"})
 
@@ -208,6 +206,12 @@ class IMPORT_OT_lws(Operator, ImportHelper):
         name="Scene Settings",
         description="Use the resolution, frame rate, frames and camera of the file "
         "for the Blender scene",
+        default=True,
+    )
+    ANIMATION: BoolProperty(
+        name="Animation",
+        description="Import the animation. Without it the scene is as it was at the "
+        "frame that it was saved on",
         default=True,
     )
     ADD_SUBD_MOD: BoolProperty(
@@ -236,7 +240,9 @@ class IMPORT_OT_lws(Operator, ImportHelper):
             lws = lwsScene(self.filepath)
             lws.read()
             finder = FileFinder(self.filepath, folder)
-            result = build_scene(context, lws, ch, finder, self.SCENE_SETTINGS)
+            result = build_scene(
+                context, lws, ch, finder, self.SCENE_SETTINGS, self.ANIMATION
+            )
         except lwoUnsupportedFileException as err:
             self.report({"ERROR"}, str(err))
             return {"CANCELLED"}
@@ -254,6 +260,10 @@ class IMPORT_OT_lws(Operator, ImportHelper):
             messages.append(f"Images not found: {list_names(result.images)}")
         if result.bones:
             messages.append(f"{result.bones} bones and what they move are left out")
+        if result.plugins and self.ANIMATION:
+            messages.append(
+                f"{result.plugins} items are moved by plugins, that is left out"
+            )
         if messages:
             for kind in ("objects", "failed", "images"):
                 for name in getattr(result, kind):
