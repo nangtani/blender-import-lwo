@@ -60,7 +60,7 @@ copyright = [
 # # For longer explanations use the documentation or detail page.
 #
 [permissions]
-files = "Read LWO files and the images they use from disk"
+files = "Read and write LWO files, and read the images they use"
 
 # # Optional: advanced build settings.
 # # https://docs.blender.org/manual/en/dev/advanced/extensions/command_line_arguments.html#command-line-args-extension-build

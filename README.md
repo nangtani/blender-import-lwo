@@ -5,7 +5,7 @@
 
 This is a [LightWave](https://www.lightwave3d.com/) importer addon for [Blender](https://www.blender.org/).
 
-It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. It also imports [scenes](#scenes), LWS, as a still. All three versions of the object format are supported:
+It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. It also imports [scenes](#scenes), LWS, and [exports objects](#export) to LWO. All three versions of the object format can be imported:
 
 | Format | LightWave version |
 | --- | --- |
@@ -131,7 +131,30 @@ Objects that are partly dissolved have a custom property called Dissolve, that t
 
 Fog is part of the materials of the objects, as Blender's own fog can't fade into a background like LightWave's does. It is only on what the camera sees directly, not in reflections. The nonlinear types of fog are linear, with a warning.
 
+## Export
+
+Select the objects, and choose File > Export > LightWave Object (.lwo). This makes one LWO2 file, for LightWave 6 and later. LightWave itself hasn't been used to test it yet, only this importer, so please report anything that looks wrong there.
+
+These options are available:
+
+* **Selected Only:** without it all visible objects are exported
+* **Apply Modifiers:** exports the objects as they look with their modifiers
+* **Subdivide in LightWave:** exports an object as Catmull-Clark polygons if its last modifier is a Subdivision Surface, instead of applying that. The edge creases become edge weights. Older versions of LightWave don't have these polygons, turn this off for those
+
+What is exported:
+
+* Each object as a layer, with its name and parent. Its origin becomes the pivot, the rotation and scale are applied to the points. Text, curves and metaballs become polygons
+* Polygons, including NGons, and edges without a polygon. Polygons with more than 1023 points are cut into triangles, as the format can't have those
+* UV maps, color attributes, vertex groups and shape keys
+* Smoothing. LightWave has one angle for each surface, so this is the angle that fits the sharp and smooth edges best
+* Materials, from the Principled BSDF: the color, specular, roughness as glossiness, emission as luminosity, and alpha and transmission as transparency
+* Images with a UV map that are connected to one of these, or to a Bump node. The file has the path of the image, not the image itself
+
+There is a warning for what is left out, such as metallic, normal maps, the alpha of an image, procedural textures, projected images and custom normals. The whole list is in the console. Projected images that were imported from LightWave can be exported if you import the object with Projections to UV Maps.
+
 ## Not supported (yet)
+
+* Export of scenes, armatures and LWO3 files
 
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The translucency, refraction and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material

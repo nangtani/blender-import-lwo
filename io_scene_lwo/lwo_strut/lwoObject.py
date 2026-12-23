@@ -22,8 +22,11 @@ import re
 from glob import escape, glob
 from pprint import pprint
 
+from .LWO2 import LWO2
+from .lwo2Writer import LWO2Writer
+from .lwoBase import LWOBase
 from .lwoDetect import LWODetect
-from .lwoExceptions import lwoNoImageFoundException
+from .lwoExceptions import lwoNoImageFoundException, lwoUnsupportedFileException
 from .lwoLogger import LWOLogger
 
 
@@ -53,6 +56,9 @@ class lwoObject:
 
         self.l = LWOLogger("WRAP", self.loglevel)
         self.ch = chd()
+        # Without a file being read this is an empty object, to add things to.
+        self.lwo: LWOBase = LWO2(self.filename, self.loglevel)
+        self.lwo.ch = self.ch
 
     @property
     def layers(self):
@@ -126,6 +132,26 @@ class lwoObject:
         self.lwo = LWODetect(self.filename, self.loglevel)
         self.lwo.ch = self.ch
         self.lwo.read_lwo()
+
+    def write(self, filename=None):
+        """
+        Write an LWO2 file.
+
+        This works for a new object, and for one that was read from LWO2. For
+        a new one the filename can be left out, it's the one of the object.
+        """
+        if filename is None:
+            if self.lwo.file_type:
+                raise ValueError("Writing over the file that was read needs its name")
+            filename = self.filename
+        if self.lwo.file_type not in (b"LWO2", b""):
+            raise lwoUnsupportedFileException(
+                f"Only LWO2 can be written, this is {self.lwo.file_type.decode()}"
+            )
+        # Nothing is written if this raises an error.
+        data = LWO2Writer(self.lwo).write()
+        with open(filename, "wb") as f:
+            f.write(data)
 
     @property
     def elements(self):

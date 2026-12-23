@@ -50,10 +50,11 @@ import os
 import bpy
 from bpy.props import BoolProperty, CollectionProperty, StringProperty
 from bpy.types import Operator, OperatorFileListElement
-from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
+from bpy_extras.io_utils import ExportHelper, ImportHelper, poll_file_object_drop
 
 from .construct_mesh import build_objects
 from .construct_scene import build_scene
+from .export_object import Exporter
 from .find_files import FileFinder
 from .lwo_strut.lwoExceptions import lwoUnsupportedFileException
 from .lwo_strut.lwsScene import lwsScene
@@ -347,6 +348,71 @@ class IMPORT_OT_lws(Operator, ImportHelper):
         self.layout.operator(IMPORT_OT_lws.bl_idname, text="LightWave Scene (.lws)")
 
 
+class EXPORT_OT_lwo(Operator, ExportHelper):
+    """Export LWO Operator"""
+
+    bl_idname = "export_scene.lwo"
+    bl_label = "Export LWO"
+    bl_description = "Export objects to a LightWave Object file, with a layer for each"
+    bl_options = {"REGISTER"}
+    filename_ext = ".lwo"
+    filter_glob: StringProperty(default="*.lwo", options={"HIDDEN"})
+
+    SELECTED_ONLY: BoolProperty(
+        name="Selected Only",
+        description="Export the selected objects. Without it all visible objects are "
+        "exported",
+        default=True,
+    )
+    APPLY_MODIFIERS: BoolProperty(
+        name="Apply Modifiers",
+        description="Export the objects as they look with their modifiers",
+        default=True,
+    )
+    SUBPATCHES: BoolProperty(
+        name="Subdivide in LightWave",
+        description="Export objects with a Subdivision Surface modifier at the end as "
+        "Catmull-Clark polygons, instead of applying the modifier",
+        default=True,
+    )
+
+    def execute(self, context):
+        objects = (
+            context.selected_objects if self.SELECTED_ONLY else context.visible_objects
+        )
+        if not objects:
+            self.report({"ERROR"}, "No objects are selected")
+            return {"CANCELLED"}
+        if context.mode != "OBJECT" and bpy.ops.object.mode_set.poll():
+            # The changes that are made in Edit mode aren't in the mesh before this.
+            bpy.ops.object.mode_set(mode="OBJECT")
+
+        exporter = Exporter(context, self.APPLY_MODIFIERS, self.SUBPATCHES)
+        try:
+            count = exporter.export(objects, self.filepath)
+        except Exception as err:
+            self.report({"ERROR"}, f"Export failed: {err}")
+            return {"CANCELLED"}
+        if not count:
+            self.report({"ERROR"}, "None of the objects have polygons")
+            return {"CANCELLED"}
+
+        for text, names in exporter.problems.found.items():
+            print(f"WARNING: not or partly exported: {text} ({', '.join(names)})")
+        if exporter.problems.found:
+            found = "; ".join(
+                f"{text} ({list_names(names)})"
+                for text, names in exporter.problems.found.items()
+            )
+            self.report({"WARNING"}, f"Not or partly exported: {found}")
+        else:
+            self.report({"INFO"}, f"Exported {count} objects")
+        return {"FINISHED"}
+
+    def menu_func(self, context):  # gui: no cover
+        self.layout.operator(EXPORT_OT_lwo.bl_idname, text="LightWave Object (.lwo)")
+
+
 class IO_FH_lwo(bpy.types.FileHandler):
     """Import a file that is dropped into Blender."""
 
@@ -376,6 +442,7 @@ class IO_FH_lws(bpy.types.FileHandler):
 classes = (
     IMPORT_OT_lwo,
     IMPORT_OT_lws,
+    EXPORT_OT_lwo,
     IO_FH_lwo,
     IO_FH_lws,
 )
@@ -388,6 +455,7 @@ def register():
 
     bpy.types.TOPBAR_MT_file_import.append(IMPORT_OT_lwo.menu_func)
     bpy.types.TOPBAR_MT_file_import.append(IMPORT_OT_lws.menu_func)
+    bpy.types.TOPBAR_MT_file_export.append(EXPORT_OT_lwo.menu_func)
 
     ch = _choices()
     bpy.types.Scene.ch = ch
@@ -400,6 +468,7 @@ def unregister():  # pragma: no cover
 
     bpy.types.TOPBAR_MT_file_import.remove(IMPORT_OT_lwo.menu_func)
     bpy.types.TOPBAR_MT_file_import.remove(IMPORT_OT_lws.menu_func)
+    bpy.types.TOPBAR_MT_file_export.remove(EXPORT_OT_lwo.menu_func)
 
     del bpy.types.Scene.ch
 

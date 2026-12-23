@@ -95,6 +95,7 @@ class LWO2(LWOBase):
         self.last_pols_count = 0
         self.pols_type = "FACE"  # Type of the last polygons that were read
         self.last_vmap = ("", "")
+        self.next_vmap_params = None  # From a VMPA chunk, for the next map
         self.handle_layer = True
 
     def read_vx(self):
@@ -266,6 +267,8 @@ class LWO2(LWOBase):
             pnt = self.layers[-1].pnts[pnt_id]
 
             if is_abs:
+                if name not in self.layers[-1].absolute_morphs:
+                    self.layers[-1].absolute_morphs.append(name)
                 # The same place as in read_pnts: Y and Z swapped, from the pivot.
                 pivot = self.layers[-1].pivot
                 deltas.append(
@@ -314,7 +317,7 @@ class LWO2(LWOBase):
     def read_normmap(self):
         """Read vertex normal maps."""
         self.offset += 2
-        self.read_lwostring()  # The name
+        self.layers[-1].norm_name = self.read_lwostring()
         vnorms = {}
 
         while self.offset < len(self.bytes):
@@ -424,9 +427,10 @@ class LWO2(LWOBase):
         # normal pointing at you). This gives edges a 'direction' which is used
         # when it comes to storing CC edge weight values. The weight is given
         # to the point preceding the edge that the weight belongs to.
+        abs_pid = len(self.layers[-1].pols) - self.last_pols_count
         while self.offset < len(self.bytes):
             pnt_id = self.read_vx()
-            pol_id = self.read_vx()
+            pol_id = self.read_vx() + abs_pid
             (weight,) = self.unpack(">f")
 
             face_pnts = self.layers[-1].pols[pol_id]
@@ -447,19 +451,19 @@ class LWO2(LWOBase):
     def read_normal_vmad(self):
         """Read the VMAD Split Vertex Normals"""
         self.offset += 2
-        self.read_lwostring()  # The name
-        lnorms: dict = {}
+        self.layers[-1].norm_name = self.read_lwostring()
+        lnorms = self.layers[-1].lnorms
+        abs_pid = len(self.layers[-1].pols) - self.last_pols_count
 
         while self.offset < len(self.bytes):
             pnt_id = self.read_vx()
-            pol_id = self.read_vx()
+            pol_id = self.read_vx() + abs_pid
             norm = self.unpack(">fff")
             if pol_id not in lnorms.keys():
                 lnorms[pol_id] = []
             lnorms[pol_id].append([pnt_id, norm[0], norm[2], norm[1]])
 
         self.info(f"LENGTH {len(lnorms.keys())}")
-        self.layers[-1].lnorms = lnorms
 
     def read_vmap(self, per_pol):
         """Read any vertex map, without changing the values."""
@@ -940,9 +944,13 @@ class LWO2(LWOBase):
         return n
 
     def set_last_vmap(self):
-        """Keep which vertex map this is, a VMPA chunk can follow it."""
+        """Keep which vertex map this is, and the VMPA chunk before it."""
         vmap_type, _, name = decode(self.bytes, "4HS")[0]
         self.last_vmap = (vmap_type.strip(), name)
+        if self.next_vmap_params is not None:
+            params = (*self.last_vmap, *self.next_vmap_params)
+            self.layers[-1].vmap_params.append(params)
+            self.next_vmap_params = None
 
     def mapping_tags(self):
         if not self.handle_layer and self.chunkname in self.LAYER_CHUNKS:
@@ -1029,9 +1037,8 @@ class LWO2(LWOBase):
         elif b"BBOX" == self.chunkname:
             self.layers[-1].bbox[0] = self.unpack(">fff")
             self.layers[-1].bbox[1] = self.unpack(">fff")
-        elif b"VMPA" == self.chunkname:  # For the vertex map before it
-            values = self.unpack(">II")
-            self.layers[-1].vmap_params.append((*self.last_vmap, *values))
+        elif b"VMPA" == self.chunkname:  # For the vertex map after it
+            self.next_vmap_params = self.unpack(">II")
         elif b"ENVL" == self.chunkname:
             index = self.read_vx()
             blocks = LWOBlock(b"ENVL", self.bytes[self.offset :])

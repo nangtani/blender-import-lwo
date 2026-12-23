@@ -159,6 +159,57 @@ def decode(data, layout):
     return tuple(values), envelopes
 
 
+def write_vx(index):
+    """The reverse of read_vx."""
+    if not 0 <= index < 0xFFFFFF:
+        raise ValueError(f"Index doesn't fit in an LWO file: {index}")
+    if index < 0xFF00:
+        return struct.pack(">H", index)
+    return struct.pack(">I", index | 0xFF000000)
+
+
+def write_string(text):
+    """The reverse of read_string, text can be bytes as well."""
+    if not isinstance(text, bytes):
+        text = text.encode("utf-8")
+    return text + b"\0" * (2 - len(text) % 2)
+
+
+def encode(value, layout, envelopes=0):
+    """
+    The reverse of decode.
+
+    The envelopes are one index, or a tuple of them if the layout has more.
+    Values that are None at the end are left out, with all that follows them.
+    """
+    if 1 == len(layout.replace("E", "")) and "*" != layout:
+        value = (value,)
+    values = list(value)
+    indexes = list(envelopes) if isinstance(envelopes, tuple) else [envelopes]
+    data = b""
+    for code in layout:
+        if "*" == code:
+            data += struct.pack(f">{len(values)}f", *values)
+            break
+        if "E" == code:
+            data += write_vx(indexes.pop(0) if indexes else 0)
+            continue
+        x = values.pop(0)
+        if x is None:
+            break
+        if "R" == code:
+            data += x
+        elif "S" == code:
+            data += write_string(x)
+        elif "X" == code:
+            data += write_vx(x)
+        elif "4" == code:
+            data += x.encode("ascii").ljust(4)
+        else:
+            data += struct.pack(">" + code, x)
+    return data
+
+
 def set_envelopes(owner, name, envelopes):
     """Keep the envelopes that a block refers to, 0 means there is none."""
     if any(envelopes):
