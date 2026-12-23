@@ -275,7 +275,8 @@ def remove_doubles(bm, groups):
                 doubles.append(bm.faces[index])
             found.add(description)
     for face in doubles:
-        edges = list(face.edges)
+        # A polygon with a hole uses the edge to that hole twice.
+        edges = set(face.edges)
         bm.faces.remove(face)
         for edge in edges:
             if not edge.link_faces:

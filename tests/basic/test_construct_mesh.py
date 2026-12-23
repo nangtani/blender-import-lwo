@@ -317,3 +317,15 @@ def test_polygon_with_two_points_is_an_edge(tmp_path):
     mesh = import_mesh(path)
     assert len(mesh.polygons) == 1
     assert (6, 7) in {tuple(sorted(edge.vertices)) for edge in mesh.edges}
+
+
+def test_doubled_polygon_with_a_hole(tmp_path):
+    points = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0)]
+    points += [(1, 1, 0), (1, 2, 0), (2, 2, 0), (2, 1, 0)]
+    front = [0, 1, 2, 3, 0, 4, 5, 6, 7, 4]
+    # The other side has its own points.
+    back = [i + 8 for i in reversed(front)]
+    path = tmp_path / "doubled.lwo"
+    write_lwo(path, points * 2, [front, back])
+    mesh = import_mesh(path)
+    assert sum(polygon.area for polygon in mesh.polygons) == pytest.approx(8)
