@@ -321,6 +321,32 @@ def add_falloff(light, item, time, distance):
     tree.links.new(emission.outputs[0], output.inputs["Surface"])
 
 
+def read_falloff(light):
+    """Return the type of the nodes that add_falloff has made, or None for others.
+
+    The second value is the distance that the strength is for, the third one is the
+    range for the first type.
+    """
+    nodes = list(light.node_tree.nodes)
+    math_nodes = {x.operation: x for x in nodes if "MATH" == x.type}
+    kinds = sorted(x.type for x in nodes if "MATH" != x.type)
+    divide = math_nodes.get("DIVIDE")
+    if divide is None or kinds != ["EMISSION", "LIGHT_PATH", "OUTPUT_LIGHT"]:
+        return None
+    distance = divide.inputs[1].default_value
+    count = len(nodes) - len(kinds)
+    if 1 == count:
+        return 2, distance, None
+    if 2 == count and "MULTIPLY" in math_nodes:
+        return 0, distance, None
+    subtract = math_nodes.get("SUBTRACT")
+    if 6 == count and subtract and "MAXIMUM" in math_nodes:
+        slope = subtract.inputs[0].default_value - 1
+        if slope > 0:
+            return 1, distance, distance * (1 + 1 / slope)
+    return None
+
+
 def animate_light(animator, light, item, strength):
     """strength is the one in Blender for an intensity of 1."""
     keywords = ("LightIntensity", "LgtIntensity")

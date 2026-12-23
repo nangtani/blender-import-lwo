@@ -55,6 +55,7 @@ from bpy_extras.io_utils import ExportHelper, ImportHelper, poll_file_object_dro
 from .construct_mesh import build_objects
 from .construct_scene import build_scene
 from .export_object import Exporter
+from .export_scene import SceneExporter
 from .find_files import FileFinder
 from .lwo_strut.lwoExceptions import lwoUnsupportedFileException
 from .lwo_strut.lwsScene import lwsScene
@@ -115,6 +116,19 @@ def list_names(names):
     if len(names) > 3:
         text += f" and {len(names) - 3} more"
     return text
+
+
+def report_export(operator, problems, count):
+    """Tell what couldn't be exported, the console has all of the names."""
+    for text, names in problems.found.items():
+        print(f"WARNING: not or partly exported: {text} ({', '.join(names)})")
+    if problems.found:
+        found = "; ".join(
+            f"{text} ({list_names(names)})" for text, names in problems.found.items()
+        )
+        operator.report({"WARNING"}, f"Not or partly exported: {found}")
+    else:
+        operator.report({"INFO"}, f"Exported {count} objects")
 
 
 class IMPORT_OT_lwo(Operator, ImportHelper):
@@ -397,20 +411,70 @@ class EXPORT_OT_lwo(Operator, ExportHelper):
             self.report({"ERROR"}, "None of the objects have polygons")
             return {"CANCELLED"}
 
-        for text, names in exporter.problems.found.items():
-            print(f"WARNING: not or partly exported: {text} ({', '.join(names)})")
-        if exporter.problems.found:
-            found = "; ".join(
-                f"{text} ({list_names(names)})"
-                for text, names in exporter.problems.found.items()
-            )
-            self.report({"WARNING"}, f"Not or partly exported: {found}")
-        else:
-            self.report({"INFO"}, f"Exported {count} objects")
+        report_export(self, exporter.problems, count)
         return {"FINISHED"}
 
     def menu_func(self, context):  # gui: no cover
         self.layout.operator(EXPORT_OT_lwo.bl_idname, text="LightWave Object (.lwo)")
+
+
+class EXPORT_OT_lws(Operator, ExportHelper):
+    """Export LWS Operator"""
+
+    bl_idname = "export_scene.lws"
+    bl_label = "Export LWS"
+    bl_description = (
+        "Export a LightWave Scene file, as the scene is at this frame. The objects are "
+        "in a file next to it, with the same name and _objects.lwo"
+    )
+    bl_options = {"REGISTER"}
+    filename_ext = ".lws"
+    filter_glob: StringProperty(default="*.lws", options={"HIDDEN"})
+
+    SELECTED_ONLY: BoolProperty(
+        name="Selected Only",
+        description="Export the selected objects, lights and cameras. Without it all "
+        "that are visible are exported, and the camera of the scene",
+        default=False,
+    )
+    APPLY_MODIFIERS: BoolProperty(
+        name="Apply Modifiers",
+        description="Export the objects as they look with their modifiers",
+        default=True,
+    )
+    SUBPATCHES: BoolProperty(
+        name="Subdivide in LightWave",
+        description="Export objects with a Subdivision Surface modifier at the end as "
+        "Catmull-Clark polygons, instead of applying the modifier",
+        default=True,
+    )
+
+    def execute(self, context):
+        if context.mode != "OBJECT" and bpy.ops.object.mode_set.poll():
+            # The changes that are made in Edit mode aren't in the mesh before this.
+            bpy.ops.object.mode_set(mode="OBJECT")
+        if self.SELECTED_ONLY:
+            objects = list(context.selected_objects)
+        else:
+            objects = list(context.visible_objects)
+            camera = context.scene.camera
+            if camera and camera not in objects:
+                objects.append(camera)
+
+        exporter = SceneExporter(context, self.APPLY_MODIFIERS, self.SUBPATCHES)
+        try:
+            count = exporter.export(objects, self.filepath)
+        except Exception as err:
+            self.report({"ERROR"}, f"Export failed: {err}")
+            return {"CANCELLED"}
+        if not count:
+            self.report({"ERROR"}, "There is nothing to export")
+            return {"CANCELLED"}
+        report_export(self, exporter.problems, count)
+        return {"FINISHED"}
+
+    def menu_func(self, context):  # gui: no cover
+        self.layout.operator(EXPORT_OT_lws.bl_idname, text="LightWave Scene (.lws)")
 
 
 class IO_FH_lwo(bpy.types.FileHandler):
@@ -443,6 +507,7 @@ classes = (
     IMPORT_OT_lwo,
     IMPORT_OT_lws,
     EXPORT_OT_lwo,
+    EXPORT_OT_lws,
     IO_FH_lwo,
     IO_FH_lws,
 )
@@ -456,6 +521,7 @@ def register():
     bpy.types.TOPBAR_MT_file_import.append(IMPORT_OT_lwo.menu_func)
     bpy.types.TOPBAR_MT_file_import.append(IMPORT_OT_lws.menu_func)
     bpy.types.TOPBAR_MT_file_export.append(EXPORT_OT_lwo.menu_func)
+    bpy.types.TOPBAR_MT_file_export.append(EXPORT_OT_lws.menu_func)
 
     ch = _choices()
     bpy.types.Scene.ch = ch
@@ -469,6 +535,7 @@ def unregister():  # pragma: no cover
     bpy.types.TOPBAR_MT_file_import.remove(IMPORT_OT_lwo.menu_func)
     bpy.types.TOPBAR_MT_file_import.remove(IMPORT_OT_lws.menu_func)
     bpy.types.TOPBAR_MT_file_export.remove(EXPORT_OT_lwo.menu_func)
+    bpy.types.TOPBAR_MT_file_export.remove(EXPORT_OT_lws.menu_func)
 
     del bpy.types.Scene.ch
 

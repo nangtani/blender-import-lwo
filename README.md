@@ -5,7 +5,7 @@
 
 This is a [LightWave](https://www.lightwave3d.com/) importer addon for [Blender](https://www.blender.org/).
 
-It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. It also imports [scenes](#scenes), LWS, and [exports objects](#export) to LWO. All three versions of the object format can be imported:
+It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. It also imports [scenes](#scenes), LWS, and [exports](#export) objects to LWO and scenes to LWS. All three versions of the object format can be imported:
 
 | Format | LightWave version |
 | --- | --- |
@@ -158,9 +158,21 @@ What is exported:
 
 There is a warning for what is left out, such as coat, the alpha of an image, procedural textures, projected images and custom normals. The whole list is in the console. Projected images that were imported from LightWave can be exported if you import the object with Projections to UV Maps.
 
+### Scenes
+
+Choose File > Export > LightWave Scene (.lws). This exports everything that is visible, as it is at the current frame. There is no animation in the file yet. The objects are in a second file next to the scene, with the same name and `_objects.lwo`. Keep the two files together, and set the content directory of LightWave to their folder. An older export with the same name is replaced, both files of it. The options are the same as for objects.
+
+What is exported:
+
+* Objects with their place, rotation, size and parent. Copies that share a mesh share a layer as well. Empties and armatures become nulls
+* Lights, with their color, strength, cone and the size of an area light. LightWave has no soft shadows for the other lights
+* Cameras, with the same view, and the resolution, frame rate and frames of the scene
+* A background with one color, as the backdrop and the ambient light. Images in the background are left out
+* Images are set to sRGB in the scene, unless the View Transform is Raw. LightWave uses that for every image, so set normal, roughness and metallic images to Linear in its Image Editor
+
 ## Not supported (yet)
 
-* Export of scenes, armatures and LWO3 files
+* Export of animation, armatures and LWO3 files
 
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The translucency, refraction and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
