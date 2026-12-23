@@ -30,6 +30,7 @@ from .construct_bones import build_rigs
 from .construct_driver import _animator
 from .construct_ik import get_parent, rotation, solve, swap
 from .construct_mesh import build_layers
+from .construct_world import build_world
 from .read_object import read_object
 
 # Cameras and lights look along -Z in Blender, and along Z in LightWave. That is Y
@@ -66,6 +67,7 @@ class _result:
         self.images = []
         self.plugins = 0  # Items that are moved by a plugin
         self.expressions = 0  # Ones with something that isn't imported
+        self.backdrops = []  # Plugins and textures of the background
 
 
 def get_values(item, keyword, time):
@@ -518,6 +520,10 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
             cameras[number if 0 <= number < len(cameras) else 0] if cameras else None
         )
         set_scene(context.scene, lws, frame, camera)
+        context.scene.world, missing, result.backdrops = build_world(lws, finder)
+        for name in missing:
+            if name not in result.images:
+                result.images.append(name)
     if use_animation:
         scene = context.scene
         before = scene.frame_current
