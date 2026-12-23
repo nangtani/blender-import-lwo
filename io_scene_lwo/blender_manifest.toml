@@ -30,7 +30,6 @@ license = [
 # Optional: required by some licenses.
 copyright = [
   "2019-2026 Dave Keeshan",
-  "2026 Ivan Sanchez",
   "2014 Gert De Roost",
   "2010 Ken Nign",
 ]

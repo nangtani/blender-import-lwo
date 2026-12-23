@@ -27,7 +27,7 @@ from types import SimpleNamespace
 import bpy
 from mathutils import Euler, Matrix
 
-from .ilbm import decode, is_ilbm
+from .ilbm import is_ilbm, read_ilbm
 from .lwo_strut.LWO1 import _surf_texture_5
 from .lwo_strut.lwoBase import _surf_texture
 from .patterns import add_math, add_pattern, read_pattern
@@ -695,12 +695,11 @@ def load_ilbm(image_path):
         f.seek(0)
         data = f.read()
     try:
-        width, height, pixels = decode(data)
-        if not width or not height:
-            return None
-    except Exception as err:
+        pixels = read_ilbm(data)
+    except ValueError as err:
         print(f"WARNING: {image_path} can't be read: {err}")
         return None
+    height, width = pixels.shape[:2]
     image = bpy.data.images.new(os.path.basename(image_path), width, height, alpha=True)
     # LightWave doesn't use the transparent color of these.
     image.alpha_mode = "CHANNEL_PACKED"

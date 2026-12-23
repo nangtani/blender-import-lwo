@@ -89,3 +89,96 @@ def test_damaged(tmp_path, capfd):
     image = addon_module("gen_material").load_image(str(path))
     assert not image.size[0]
     assert "can't be read" in capfd.readouterr().out
+
+
+def pack_planes(rows, depth):
+    """Return the rows of bits for rows of numbers, of up to 16 pixels."""
+    data = b""
+    for row in rows:
+        for plane in range(depth):
+            bits = sum((x >> plane & 1) << (15 - i) for i, x in enumerate(row))
+            data += struct.pack(">H", bits)
+    return data
+
+
+def read(rows, depth, *chunks, masking=0, body=None):
+    """Return the colors of the first row of an image."""
+    size = len(rows[0]), len(rows)
+    head = struct.pack(">HHhhBBBxHBBhh", *size, 0, 0, depth, masking, 0, 0, 1, 1, *size)
+    parts = [chunk(b"BMHD", head), *chunks]
+    parts.append(chunk(b"BODY", body or pack_planes(rows, depth)))
+    data = chunk(b"FORM", b"ILBM" + b"".join(parts))
+    pixels = addon_module("ilbm").read_ilbm(data)
+    return [tuple(int(x) for x in color) for color in pixels[0]]
+
+
+def colors(*values):
+    return chunk(b"CMAP", b"".join(bytes(x) for x in values))
+
+
+def mode(value):
+    return chunk(b"CAMG", struct.pack(">I", value))
+
+
+def test_hold_and_modify():
+    palette = colors((0, 0, 0), (17, 34, 51))
+    # Red before any color, color 1, blue, green, and the palette's black again
+    row = [0x2F, 0x01, 0x1F, 0x30, 0x00]
+    expected = [(255, 0, 0), (17, 34, 51), (17, 34, 255), (17, 0, 255), (0, 0, 0)]
+    # Each row starts with black.
+    for rows in ([row], [row, row]):
+        assert read(rows, 6, mode(0x800), palette) == [(*x, 255) for x in expected]
+
+
+def test_hold_and_modify_8():
+    row = [0x01, 0x40 | 63, 0x80 | 21]
+    expected = [(1, 2, 3, 255), (1, 2, 255, 255), (85, 2, 255, 255)]
+    assert read([row], 8, mode(0x800), colors((0, 0, 0), (1, 2, 3))) == expected
+
+
+def test_half_bright():
+    palette = colors(*[(i, 100, 201) for i in range(32)])
+    expected = [(31, 100, 201, 255), (15, 50, 100, 255)]
+    assert read([[31, 63]], 6, mode(0x80), palette) == expected
+    # Some files don't have the mode.
+    assert read([[31, 63]], 6, palette) == expected
+
+
+@pytest.mark.parametrize("depth, alpha", [(24, 255), (32, 7)])
+def test_true_color(depth, alpha):
+    value = 200 | 100 << 8 | 50 << 16 | 7 << 24
+    assert read([[value, 0]], depth)[0] == (200, 100, 50, alpha)
+
+
+def test_mask():
+    """The mask is one more plane, it isn't used."""
+    body = pack_planes([[5], [6]], 3)
+    palette = colors((0, 0, 0), (9, 9, 9), (3, 1, 2))
+    assert read([[1], [2]], 2, palette, masking=1, body=body) == [(9, 9, 9, 255)]
+
+
+def test_gray():
+    assert read([[0, 128, 255]], 8) == [(x, x, x, 255) for x in (0, 128, 255)]
+
+
+def test_old_palette():
+    """Older files of the Amiga have 240 for white."""
+    palette = colors((0, 0, 0), (240, 240, 16))
+    assert read([[0, 1]], 1, mode(0), palette)[1] == (255, 255, 17, 255)
+    # Files from other computers have the right colors.
+    assert read([[0, 1]], 1, palette)[1] == (240, 240, 16, 255)
+
+
+def test_photoshop():
+    """Photoshop repeats a byte 129 times with 128, which should do nothing."""
+    unpack = addon_module("ilbm").unpack
+    assert unpack(b"\x80\7\1\5\6", 131) == b"\7" * 129 + b"\5\6"
+
+
+def test_short_body():
+    """What is missing has the first color."""
+    palette = colors((1, 2, 3), (4, 5, 6))
+    assert read([[1] * 16] * 2, 1, palette, body=b"\xff") == [
+        *[(4, 5, 6, 255)] * 8,
+        *[(1, 2, 3, 255)] * 8,
+    ]
