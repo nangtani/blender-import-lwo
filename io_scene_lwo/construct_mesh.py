@@ -596,11 +596,13 @@ def build_objects(lwo, ch):
 
         bpy.context.collection.objects.link(empty)
 
+    # The pivots are all from the origin, so keep them before any object is moved.
+    pivots = {ob_key: ob_dict[ob_key][0].location.copy() for ob_key in ob_dict}
     for ob_key in ob_dict:
         if ob_dict[ob_key][1] != -1 and ob_dict[ob_key][1] in ob_dict:
             parent_ob = ob_dict[ob_dict[ob_key][1]]
             ob_dict[ob_key][0].parent = parent_ob[0]
-            ob_dict[ob_key][0].location -= parent_ob[0].location
+            ob_dict[ob_key][0].location -= pivots[ob_dict[ob_key][1]]
         elif len(ob_dict.keys()) > 1:
             ob_dict[ob_key][0].parent = empty
 

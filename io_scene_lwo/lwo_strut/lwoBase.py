@@ -112,6 +112,8 @@ class _obj_layer(_lwo_base):
         "pol_tags",
         "other_pols",
         "other_tags",
+        "absolute_morphs",
+        "norm_name",
         "raw",
     )
 
@@ -152,6 +154,8 @@ class _obj_layer(_lwo_base):
         # (polygon type, tag type): {polygon: value}, for the ones above, and
         # for the bones
         self.other_tags = {}
+        self.absolute_morphs = []  # Names of the morphs that were SPOT maps
+        self.norm_name = ""  # The name of the maps in vnorms and lnorms
         self.raw = []  # Chunks of the layer that aren't understood
 
 
@@ -537,7 +541,7 @@ class LWOBase:
     def __init__(self, filename=None, loglevel=logging.INFO):
         self.filename = filename
         self.file_types = []
-        self.file_type = []
+        self.file_type = b""  # Of the file that was read
         self.layers = []
         self.surfs = {}
         self.materials = {}
