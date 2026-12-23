@@ -93,11 +93,14 @@ def to_python(tree):
 class _animator:
     """Animate properties with the envelopes of a scene, and their expressions."""
 
-    def __init__(self, lws, built, strengths, collection):
+    def __init__(self, lws, frame, solved, collection):
         self.lws = lws
-        self.built = built
-        self.strengths = strengths  # Of the lights, for an intensity of 1
+        self.frame = frame  # The one that the scene is at
+        self.solved = solved  # The channels that IK sets
         self.collection = collection
+        self.built = {}
+        self.rigs = {}
+        self.strengths = {}  # Of the lights, for an intensity of 1
         self.sliders = None
         self.failed = 0  # Expressions that can't be used
 
@@ -120,20 +123,32 @@ class _animator:
         return self.sliders, path
 
     def find_property(self, item, key):
-        """Return the property that has a channel, and how to scale it for LightWave.
+        """Return the property that has a channel, and how to turn it into the value.
 
-        None if there isn't one that is the same.
+        That is by a scale and what to add. None if there isn't one that is the same.
         """
+        rig = self.rigs.get(item.owner) if "bone" == item.kind else None
+        if rig:
+            position, angles = rig.rests[item.id]
+            path, index = PLACES[key]
+            path = f"{rig.get_path(item.id, path)}[{index}]"
+            if key < 3:
+                return rig.ob, path, 1.0, position[key]
+            if key > 5:
+                return rig.ob, path, 1.0, 0.0
+            if not rig.is_simple(item, self):
+                return None
+            return rig.ob, path, -180 / math.pi, math.degrees(angles[key - 3])
         ob = self.built[item.id][0] if item.id in self.built else None
-        if ob is None or "bone" == item.kind:
+        if ob is None:
             return None
         if key in ("LightIntensity", "LgtIntensity"):
             strength = self.strengths[item.id]
-            return (ob.data, "energy", 1 / strength) if strength else None
+            return (ob.data, "energy", 1 / strength, 0.0) if strength else None
         if ob.type in ("CAMERA", "LIGHT") and key > 2:
             return None
         path, index = PLACES[key]
-        return ob, f"{path}[{index}]", -180 / math.pi if 3 <= key <= 5 else 1.0
+        return ob, f"{path}[{index}]", -180 / math.pi if 3 <= key <= 5 else 1.0, 0.0
 
     def resolve(self, tree, envelope, is_angle, variables, using):
         """Return the tree with variables for the channels, and add those.
@@ -158,7 +173,7 @@ class _animator:
             if key is None:
                 raise ExpressionError(f"No channel {part[1]!r}")
             if item is None:
-                source = (*self.get_slider(key, other), 1.0)
+                source = (*self.get_slider(key, other), 1.0, 0.0)
             else:
                 angle = key in (3, 4, 5)
                 inner = self.lws.get_expression(other) if other else None
@@ -167,14 +182,15 @@ class _animator:
                         raise ExpressionError("It depends on itself")
                     return self.resolve(inner, other, angle, variables, (*using, other))
                 # Nulls are moved to change something else, the others usually aren't.
-                if other and item.kind in ("bone", "object") and not is_moving(other):
+                moving = is_moving(other) or (item.id, key) in self.solved
+                if other and item.kind in ("bone", "object") and not moving:
                     return get_static(other, angle)
                 source = self.find_property(item, key)
                 if source is None:
                     raise ExpressionError(f"No property for {part[1]!r}")
-            data, path, scale = source
+            data, path, scale, offset = source
             name = variables.setdefault((data, path), f"v{len(variables)}")
-            return scale_tree(("variable", name), scale)
+            return scale_tree(("variable", name), scale, offset)
 
         return replace(tree, lookup)
 
@@ -185,7 +201,7 @@ class _animator:
         if len(text) > MAX_LENGTH:
             raise ExpressionError("Too long for a driver")
         # Only a property with more than one value has an index.
-        is_array = getattr(data.bl_rna.properties[path], "is_array", False)
+        is_array = hasattr(data.path_resolve(path), "__len__")
         driver = data.driver_add(path, *([index] if is_array else [])).driver
         driver.type = "SCRIPTED"
         for (source, source_path), name in variables.items():
@@ -197,6 +213,43 @@ class _animator:
             target.id = source
             target.data_path = source_path
         driver.expression = text
+
+    def motion(self, item, frame):
+        """The position, angles and scale of an item, with expressions and IK."""
+        position, angles, scale = self.lws.motion(item, frame / self.lws.fps)
+        solved = [self.solved.get((item.id, 3 + i)) for i in range(3)]
+        if any(solved):
+            angles = tuple(
+                x if values is None else values.get(frame, next(iter(values.values())))
+                for x, values in zip(angles, solved, strict=True)
+            )
+        return position, angles, scale
+
+    def is_channel_animated(self, item, channel):
+        values = self.solved.get((item.id, channel))
+        if values:
+            return len(values) > 1
+        return self.is_animated(item.channels.get(channel))
+
+    def get_channel_frames(self, item, channels):
+        """Return the frames in which any of these channels can change."""
+        for channel in channels:
+            values = self.solved.get((item.id, channel), {})
+            if len(values) > 1:
+                return sorted(values)
+        return self.get_frames([item.channels.get(x) for x in channels])
+
+    def animate_channel(self, data, path, index, item, channel, scale=1.0, offset=0.0):
+        """Animate a property with a channel of an item, or with what IK makes of it."""
+        values = self.solved.get((item.id, channel))
+        if values is None:
+            envelope = item.channels.get(channel)
+            angle = 3 <= channel <= 5
+            self.animate(data, path, index, envelope, scale, offset, angle)
+        elif len(values) > 1:
+            samples = [(x, y * scale + offset) for x, y in sorted(values.items())]
+            if max(x[1] for x in samples) - min(x[1] for x in samples) > 1e-6:
+                add_samples(data, path, index, samples)
 
     def animate(self, data, path, index, envelope, scale=1.0, offset=0.0, angle=False):
         """Animate a property with an envelope, its values are scaled and moved.

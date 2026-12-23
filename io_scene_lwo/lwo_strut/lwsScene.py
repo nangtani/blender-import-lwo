@@ -320,12 +320,13 @@ class _scene_item(_scene_settings):
 class _scene_object(_scene_item):
     """An object, or a null if the path is None."""
 
-    __slots__ = ("path", "layer", *_scene_item.__slots__)
+    __slots__ = ("path", "layer", "bones_from", *_scene_item.__slots__)
 
     def __init__(self, id=0, name="", path=None, layer=None):
         super().__init__("null" if path is None else "object", id, name)
         self.path = path  # As it is in the file
         self.layer = layer  # Starts at 1, the index in the LWO file at 0
+        self.bones_from = None  # The ID of the object that has the bones for this one
 
 
 class _scene_bone(_scene_item):
@@ -471,6 +472,10 @@ class lwsScene(_scene_settings):
         # Only split at the ends of lines, plugins can have control characters
         # that splitlines uses as well.
         text = text.replace("\r\n", "\n").replace("\r", "\n")
+        # LightWave leaves out the end of the line after a stiffness.
+        text = re.sub(
+            r"(?m)^([ \t]*[HPB]JointStiffness [-+.\de]+)(?=[A-Z])", r"\1\n", text
+        )
         self.lines = [x.strip() for x in text.split("\n")]
 
         if "LWSC" != self.lines[0]:
@@ -815,6 +820,8 @@ class lwsScene(_scene_settings):
         item.parent = self.reference(item, "Parent")
         item.target = self.reference(item, "Target")
         item.goal = self.reference(item, "Goal")
+        if item.kind in ("null", "object"):
+            item.bones_from = self.reference(item, "UseBonesFrom")
 
         pivot = item.numbers("PivotPosition") or item.numbers("PivotPoint")
         if pivot and 3 == len(pivot):
@@ -1010,6 +1017,8 @@ class lwsScene(_scene_settings):
     def reference(self, item, name):
         """Return the ID of the parent, target or goal of an item, or None."""
         text = item.text(f"{name}Item")
+        if text is None and is_id(item.text(name) or ""):
+            text = item.text(name)
         if text is not None:
             if not is_id(text):
                 self.l.warning(f"{item.name}: {name}Item isn't an ID: {text}")
@@ -1017,7 +1026,7 @@ class lwsScene(_scene_settings):
             id = int(text, 16)
         else:
             # The number of an object, starting at 1
-            number = item.integer(f"{name}Object")
+            number = item.integer(f"{name}Object") or item.integer(name)
             if not number:
                 return None
             objects = self.objects

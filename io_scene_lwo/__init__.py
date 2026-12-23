@@ -258,8 +258,6 @@ class IMPORT_OT_lws(Operator, ImportHelper):
             messages.append(f"Objects not imported: {list_names(result.failed)}")
         if result.images:
             messages.append(f"Images not found: {list_names(result.images)}")
-        if result.bones:
-            messages.append(f"{result.bones} bones and what they move are left out")
         if result.plugins and self.ANIMATION:
             messages.append(
                 f"{result.plugins} items are moved by plugins, that is left out"
