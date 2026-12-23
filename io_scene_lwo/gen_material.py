@@ -238,6 +238,7 @@ class _layer:
         if self.pattern and amplitude is None:
             self.amplitude = self.value[0]
         self.gradient = settings.get("gradient")  # Only from find_mixed_image
+        self.alpha_image = None
         self.inverted = any(settings.get(k) for k in ("IINX", "IINY", "IINZ"))
         # The normal of an Image node is made from its bumps, only a NormalMap
         # node has an image with normals.
@@ -249,6 +250,10 @@ class _layer:
             self.negative = flags & 16
             self.blend_type: str | None = "MIX"
             self.is_alpha = False
+            if not self.pattern:
+                # It is still bytes if use_alpha_images hasn't been called.
+                alpha = getattr(texture, "alpha", None)
+                self.alpha_image = alpha if isinstance(alpha, str) else None
             self.uvname = ""
             self.center = getattr(texture, "cntr", None) or (0.0, 0.0, 0.0)
             self.size = getattr(texture, "size", None) or (1.0, 1.0, 1.0)
@@ -668,6 +673,41 @@ def use_reflection_images(lwo, images):
     return names
 
 
+def get_alpha_textures(lwo):
+    """Return the textures of LWOB files that have an image that cuts them out."""
+    return [
+        texture
+        for surf in lwo.surfs.values()
+        for texture in getattr(surf, "texture_blocks", None) or ()
+        if isinstance(texture, _surf_texture_5) and getattr(texture, "alpha", None)
+    ]
+
+
+def add_alpha_clips(lwo):
+    """Give the alpha images of LWOB files a clip, so that they are found."""
+    for texture in get_alpha_textures(lwo):
+        path = texture.alpha.split(b"\0")[0].decode("latin-1")
+        texture.alpha = None
+        if path and path != "(none)":
+            texture.alpha = ("alpha", id(texture))
+            lwo.clips[texture.alpha] = path
+
+
+def use_alpha_images(lwo, images):
+    """Set alpha to the path of the alpha image of each texture, or to None.
+
+    Return the names of those that aren't found. images has the path of each clip.
+    """
+    names = set()
+    for texture in get_alpha_textures(lwo):
+        clip, texture.alpha = texture.alpha, None
+        if getattr(texture, "path", None):  # Without an image there is nothing to cut
+            texture.alpha = images.get(clip)
+            if texture.alpha is None:
+                names.add(os.path.basename(lwo.clips[clip].replace("\\", "/")))
+    return names
+
+
 def use_stored_paths(lwo):
     """Give images that aren't found the path in the file, and return their names."""
     names = set()
@@ -1031,6 +1071,11 @@ def add_channel_images(
         if above.is_alpha and layer.blend_type and is_placed(above):
             if above.pattern or load_image(above.image, False).size[0]:
                 masks[layer] = above
+    for layer in layers:
+        # An LWOB file has it with the image itself, at the same place.
+        if layer.alpha_image and load_image(layer.alpha_image, False).size[0]:
+            masks[layer] = mask = copy.copy(layer)
+            mask.image, mask.negative = layer.alpha_image, False
     for layer in layers:
         if layer in masks.values():
             continue

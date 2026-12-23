@@ -62,7 +62,7 @@ Images on other channels of the older materials are used as well. The Principled
 * Diffuse: the color is multiplied by it
 * Transparency: Alpha, without refraction
 
-A surface without an image for one of these has the plain value from LightWave. An image with the opacity type Alpha cuts out the image just below it.
+A surface without an image for one of these has the plain value from LightWave. An image with the opacity type Alpha cuts out the image just below it, and the alpha image of a LightWave 5 texture cuts out that texture.
 
 Some things can look different from LightWave:
 
