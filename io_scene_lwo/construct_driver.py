@@ -27,14 +27,24 @@ import math
 
 import bpy
 
-from .construct_animation import add_curve, add_samples, get_frames, is_moving
+from .construct_animation import (
+    add_curve,
+    add_samples,
+    get_frames,
+    is_moving,
+    set_curve,
+)
 from .construct_follow import LEADER
 from .lwo_strut.lwsExpression import ExpressionError, replace
+from .lwo_strut.lwsScene import CHANNEL_NAMES
 
 # Blender doesn't keep more characters of the expression of a driver.
 MAX_LENGTH = 255
 
 SLIDERS = "Sliders"
+
+# The plugin that runs an envelope with a channel of another item, instead of the time
+CYCLER = "LW_Cycler"
 
 OPERATORS = {"&&": "and", "||": "or"}
 
@@ -89,6 +99,30 @@ def to_python(tree):
     if kind in OPERATORS:
         return f"({a} {OPERATORS[kind]} {b})"
     return f"({a}{kind}{b})"
+
+
+def read_cycler(lws, envelope):
+    """Return the item and the channel that an envelope is run with, and how.
+
+    That is by a scale and what to add, to turn the channel into a frame. None if there
+    is no such plugin, or if it can't be used.
+    """
+    for name, _, lines in envelope.plugins:
+        if CYCLER != name:
+            continue
+        # A number, the range of the channel and its frames, the names of the item and
+        # the channel, a number, and the ID of the item
+        try:
+            low, high, start, end = (float(x) for x in lines[1:5])
+            item = lws.find(int(lines[8], 16))
+            channel = CHANNEL_NAMES[lines[6].strip('"').lower()]
+        except (IndexError, KeyError, ValueError):
+            return None
+        if item is None or low == high:
+            return None
+        scale = (end - start) / (high - low)
+        return item, channel, scale, start - low * scale
+    return None
 
 
 class _animator:
@@ -197,6 +231,7 @@ class _animator:
         return replace(tree, lookup)
 
     def add_driver(self, data, path, index, tree, variables):
+        """Return the curve of the new driver."""
         text = to_python(tree)
         if text.startswith("(") and "number" != tree[0] and "neg" != tree[0]:
             text = text[1:-1]
@@ -204,7 +239,8 @@ class _animator:
             raise ExpressionError("Too long for a driver")
         # Only a property with more than one value has an index.
         is_array = hasattr(data.path_resolve(path), "__len__")
-        driver = data.driver_add(path, *([index] if is_array else [])).driver
+        curve = data.driver_add(path, *([index] if is_array else []))
+        driver = curve.driver
         driver.type = "SCRIPTED"
         for (source, source_path), name in variables.items():
             variable = driver.variables.new()
@@ -215,6 +251,35 @@ class _animator:
             target.id = source
             target.data_path = source_path
         driver.expression = text
+        return curve
+
+    def evaluate(self, envelope):
+        """Return the value of an envelope at the frame that the scene is at."""
+        time = self.frame / self.lws.fps
+        cycler = read_cycler(self.lws, envelope)
+        if cycler:
+            item, channel, scale, offset = cycler
+            value = [x for part in self.motion(item, self.frame) for x in part][channel]
+            if 3 <= channel <= 5:
+                value = math.degrees(value)
+            return envelope.evaluate((value * scale + offset) / self.lws.fps)
+        return self.lws.evaluate(envelope, time)
+
+    def cycle(self, data, path, index, envelope, cycler, scale, offset):
+        """Run an envelope with a channel of another item."""
+        item, channel, speed, start = cycler
+        source = self.find_property(item, channel)
+        if source is None:
+            raise ExpressionError("No property for a cycler")
+        target, target_path, factor, extra = source
+        tree = scale_tree(("variable", "v0"), factor, extra)
+        tree = scale_tree(tree, speed, start)
+        curve = self.add_driver(data, path, index, tree, {(target, target_path): "v0"})
+        # A driver can have a curve as well, that turns its value into another one.
+        for modifier in list(curve.modifiers):
+            curve.modifiers.remove(modifier)
+        curve.keyframe_points.clear()
+        set_curve(curve, envelope, self.lws.fps, scale, offset)
 
     def motion(self, item, frame):
         """The position, angles and scale of an item, with expressions and IK."""
@@ -262,6 +327,10 @@ class _animator:
         if envelope is None:
             return
         try:
+            cycler = read_cycler(self.lws, envelope)
+            if cycler:
+                self.cycle(data, path, index, envelope, cycler, scale, offset)
+                return
             tree = self.lws.get_expression(envelope)
             if tree is not None:
                 self.drive(data, path, index, envelope, tree, scale, offset, angle)

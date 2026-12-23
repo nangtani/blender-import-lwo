@@ -106,6 +106,10 @@ Expressions become drivers. If they use a slider (a master channel), there is an
 
 Items that follow another one with the Follower plugin have drivers as well, so they still follow it if you move that one. If the follower has a delay, or its leader is moved by IK, it has a key in each frame. The random part of the delay is left out, and so are followers with a path delay.
 
+The morphs of an object are shape keys, with the values that MorphMixer has for them in the scene. If an object morphs into another one, the shape of that one is a shape key as well. Only the points are morphed, not the surfaces.
+
+Values that are run by another item with the Cycler plugin, for example to open the landing gear of a ship with a null, have drivers too.
+
 Items that get to a goal with inverse kinematics (IK) have a key in each frame, and there is no IK in Blender to change that with. LightWave's own method isn't known, so the angles can be different if there is more than one way to reach the goal.
 
 The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
@@ -114,7 +118,7 @@ The background doesn't light the scene, unless it uses radiosity. In Cycles the 
 
 ## Not supported (yet)
 
-* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
+* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * Reflection maps, and the transparency, glossiness, reflection and other values of the older materials that have no image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
