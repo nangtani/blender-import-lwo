@@ -19,6 +19,7 @@
 import copy
 import os
 import re
+from collections.abc import Callable
 
 import bpy
 from mathutils import Euler, Matrix
@@ -170,11 +171,21 @@ class _layer:
             self.rotation = position.rota[:3]
 
 
+def get_kind(surf):
+    """Return the kind of material that a surface has, the key in TRANSLATIONS."""
+    if hasattr(surf, "material"):  # Only in LWO3 files
+        return "Principled" if surf.material == "Principled BSDF" else "Material"
+    nodes = getattr(surf, "nodes", None)
+    if nodes is None or (nodes.root and nodes.root.disabled):
+        return "Surface"
+    if any(link.name == "Surface" for link in nodes.connections):
+        return "Nodes"
+    return "Surface"
+
+
 def get_channels(surf):
     """Return the channels of a surface that are connected to the shader."""
-    if getattr(surf, "material", None) == "Principled BSDF":
-        return CHANNELS | PRINCIPLED_CHANNELS
-    return CHANNELS
+    return TRANSLATIONS[get_kind(surf)][0]
 
 
 def get_layers(surf, channel):
@@ -200,29 +211,66 @@ def is_projected(surf):
     )
 
 
-def use_node_images(lwo, images):
-    """Use the images of the nodes that are connected to a surface in LWO2 files.
+def use_node_layers(surf, textures, clips, images):
+    """Use the layers of a Color Layer node as the color and images of a surface.
 
-    In LWO3 files lwo_strut has already added them to the textures. A node is
-    used instead of the textures of the same channel. images has the path that
-    was found for each clip.
+    A layer with one color is a procedural texture that is called Value. It hides
+    what is below it, unless it is transparent.
+    """
+    color = tuple(surf.colr)
+    shown = []
+    for layer in sorted(textures, key=lambda texture: texture.ordinal or b""):
+        if not layer.enab:
+            continue
+        if layer.type == "IMAP":
+            if layer.clipid in clips:  # Often there is a layer without an image.
+                texture = copy.copy(layer)
+                texture.channel = "COLR"
+                texture.image = images.get(layer.clipid)
+                shown.append(texture)
+            continue
+        plain = layer.func == "Value" and len(layer.valu or ()) == 3
+        opaque = layer.opac >= 1.0
+        if not plain or layer.opactype or layer.nega or (shown and not opaque):
+            print(
+                f"WARNING: {surf.name}: a {layer.func or layer.type} layer is not used"
+            )
+            continue
+        if opaque:
+            color, shown = layer.valu, []
+        else:
+            pairs = zip(color, layer.valu, strict=True)
+            color = tuple(a + (b - a) * layer.opac for a, b in pairs)
+    surf.colr = color
+    surf.textures["COLR"] = shown
+
+
+def use_nodes(lwo, images):
+    """Use the nodes that are connected to a surface in LWO2 files.
+
+    In LWO3 files lwo_strut has already added them to the surface. A node is used
+    instead of the textures of the same channel. images has the path that was
+    found for each clip.
     """
     for surf in lwo.surfs.values():
-        nodes = getattr(surf, "nodes", None)
-        if nodes is None or hasattr(surf, "material"):
+        if get_kind(surf) != "Nodes":
             continue
-        if nodes.root and nodes.root.disabled:
-            continue
-        for link in nodes.connections:
+        for link in surf.nodes.connections:
             channel = SURFACE_INPUTS.get(link.inputname)
-            node = nodes.find(link.inputnodename)
-            if "Surface" != link.name or not channel or not (node and node.image):
+            node = surf.nodes.find(link.inputnodename)
+            if "Surface" != link.name or not channel or not node:
                 continue
-            texture = copy.copy(node.image)
-            texture.channel = channel
-            texture.output = link.inputoutputname
-            texture.image = images.get(texture.clipid)
-            surf.textures[channel] = [texture]
+            if node.image:
+                texture = copy.copy(node.image)
+                texture.channel = channel
+                texture.output = link.inputoutputname
+                texture.image = images.get(texture.clipid)
+                surf.textures[channel] = [texture]
+            elif channel == "COLR" and link.inputoutputname == "Color":
+                if node.name == "Color Layer" and node.textures.get("CTEX"):
+                    use_node_layers(surf, node.textures["CTEX"], lwo.clips, images)
+                else:
+                    print(f"WARNING: {surf.name}: a {node.name} node is not used")
 
 
 def use_stored_paths(lwo):
@@ -423,17 +471,38 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
     return rows
 
 
-def set_values(surf, shader):
-    """Set the values that LightWave's physically based materials have."""
-    values = {"Roughness": surf.roughness, "Metallic": surf.metallic}
-    if surf.material == "Principled BSDF":
-        values["Specular IOR Level"] = surf.spec
-        values["Emission Strength"] = surf.lumi
-        if surf.lumi_colr is not None:
-            values["Emission Color"] = (*surf.lumi_colr, 1.0)
+def set_values(shader, values):
     for name, value in values.items():
         if value is not None:
             shader.inputs[name].default_value = value
+
+
+def set_material(surf, shader):
+    """Set the values that all of the materials in LWO3 files can have."""
+    set_values(shader, {"Roughness": surf.roughness, "Metallic": surf.metallic})
+
+
+def set_principled(surf, shader):
+    """Set the values of LightWave's own Principled BSDF."""
+    set_material(surf, shader)
+    color = surf.lumi_colr
+    values = {
+        "Specular IOR Level": surf.spec,
+        "Emission Strength": surf.lumi,
+        "Emission Color": None if color is None else (*color, 1.0),
+    }
+    set_values(shader, values)
+
+
+# How each kind of material is translated: its channels that are used, and what
+# sets the values that aren't images, besides the color. To add another kind, such
+# as that of another renderer, get_kind has to return it.
+TRANSLATIONS: dict[str, tuple[dict, Callable | None]] = {
+    "Surface": (CHANNELS, None),
+    "Nodes": (CHANNELS, None),  # After use_nodes
+    "Material": (CHANNELS, set_material),
+    "Principled": (CHANNELS | PRINCIPLED_CHANNELS, set_principled),
+}
 
 
 def place_nodes(shader, rows):
@@ -461,11 +530,12 @@ def lwo2cycles(surf_data, has_pivot=False):
     # Node names are translated when Blender runs in another language, types are not.
     d = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
     d.inputs[0].default_value = color
-    if hasattr(surf_data, "roughness"):  # Only in LWO3 files
-        set_values(surf_data, d)
+    channels, set_other_values = TRANSLATIONS[get_kind(surf_data)]
+    if set_other_values:
+        set_other_values(surf_data, d)
 
     rows = []
-    for channel, (name, has_colors) in get_channels(surf_data).items():
+    for channel, (name, has_colors) in channels.items():
         socket = d.inputs[name]
         rows += reversed(
             add_channel_images(tree, surf_data, channel, socket, has_colors, has_pivot)

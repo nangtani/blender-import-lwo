@@ -16,7 +16,7 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-from .gen_material import use_node_images, use_stored_paths
+from .gen_material import use_nodes, use_stored_paths
 from .lwo_strut.lwoObject import lwoObject
 
 
@@ -41,7 +41,7 @@ def read_object(filepath, ch, find_image=None):
                 if ch.images.get(clip) is None and path:
                     ch.images[clip] = find_image(path)
         lwo.validate_lwo()
-        use_node_images(lwo, ch.images)
+        use_nodes(lwo, ch.images)
         # A script can set cancel_search to leave missing images out.
         missing = [] if cancel_search else use_stored_paths(lwo)
     finally:

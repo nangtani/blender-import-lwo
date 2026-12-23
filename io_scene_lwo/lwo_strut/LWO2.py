@@ -786,8 +786,19 @@ class LWO2(LWOBase):
                 node.gradient = self.read_gradient(b)
             elif not b.is_form:
                 node.settings[name] = b.data
+                if b"IWAT" == b.data[:4] and type(b) is LWOBlock:
+                    node.textures[name] = self.read_node_layers(b)
         if node.name in self.IMAGE_NODES:
             self.read_image(form, node)
+
+    def read_node_layers(self, b):
+        """Read the texture layers that a node holds, such as a Color Layer."""
+        iwat = b.find(b"IWAT")
+        tblk = iwat.find(b"TBLK")
+        textures = [
+            self.read_texture(blok) for blok in tblk or () if b"BLOK" == blok.name
+        ]
+        return [texture for texture in textures if texture is not None]
 
     def read_image(self, form, node):
         """
