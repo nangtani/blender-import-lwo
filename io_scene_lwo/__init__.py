@@ -80,6 +80,7 @@ class _choices:
         "skel_to_arm",
         "use_existing_materials",
         "triangulate_ngons",
+        "projections_to_uv",
         "search_paths",
         "cancel_search",
         "images",
@@ -93,12 +94,14 @@ class _choices:
         SKEL_TO_ARM=True,
         USE_EXISTING_MATERIALS=False,
         TRIANGULATE_NGONS=False,
+        PROJECTIONS_TO_UV=False,
     ):
         self.add_subd_mod = ADD_SUBD_MOD
         self.load_hidden = LOAD_HIDDEN
         self.skel_to_arm = SKEL_TO_ARM
         self.use_existing_materials = USE_EXISTING_MATERIALS
         self.triangulate_ngons = TRIANGULATE_NGONS
+        self.projections_to_uv = PROJECTIONS_TO_UV
         self.search_paths = []
         self.cancel_search = False
         self.images = {}
@@ -158,6 +161,12 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         description="Split polygons with more than 4 points into triangles",
         default=False,
     )
+    PROJECTIONS_TO_UV: BoolProperty(
+        name="Projections to UV Maps",
+        description="Make UV maps for images that are projected on the object. Other "
+        "programs need those, for example if you export it",
+        default=False,
+    )
 
     def invoke(self, context, event):  # gui: no cover
         # This only asks for the options if the file was dropped into Blender.
@@ -171,6 +180,7 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         ch.skel_to_arm = self.SKEL_TO_ARM
         ch.use_existing_materials = self.USE_EXISTING_MATERIALS
         ch.triangulate_ngons = self.TRIANGULATE_NGONS
+        ch.projections_to_uv = self.PROJECTIONS_TO_UV
         ch.images = {}
         folder = bpy.path.abspath(self.CONTENT_FOLDER)
         if folder and not os.path.isdir(folder):
@@ -270,6 +280,12 @@ class IMPORT_OT_lws(Operator, ImportHelper):
         description="Split polygons with more than 4 points into triangles",
         default=False,
     )
+    PROJECTIONS_TO_UV: BoolProperty(
+        name="Projections to UV Maps",
+        description="Make UV maps for images that are projected on the object. Other "
+        "programs need those, for example if you export it",
+        default=False,
+    )
 
     def invoke(self, context, event):  # gui: no cover
         return self.invoke_popup(context, confirm_text="Import LWS")
@@ -282,6 +298,7 @@ class IMPORT_OT_lws(Operator, ImportHelper):
             False,
             self.USE_EXISTING_MATERIALS,
             self.TRIANGULATE_NGONS,
+            self.PROJECTIONS_TO_UV,
         )
         folder = bpy.path.abspath(self.CONTENT_FOLDER)
         if folder and not os.path.isdir(folder):
