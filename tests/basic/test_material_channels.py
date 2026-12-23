@@ -450,6 +450,103 @@ def test_mixer_node_that_is_not_supported(folder, capfd, options):
     assert "paint: a Mixer node is not used" in capfd.readouterr().out
 
 
+def diffuse_nodes(shader):
+    """Return the color, and the node on the diffuse value, of a shader."""
+    multiply = source(shader.inputs["Base Color"])
+    assert (multiply.blend_type, multiply.inputs[0].default_value) == ("MULTIPLY", 1.0)
+    color, value = (i for i in multiply.inputs if i.type == "RGBA")
+    return color, source(source(value).inputs["Color"])
+
+
+def import_noise(path, server="Turbulence2D", mode=1, inverted=0):
+    w = Writer(b"LWO2")
+    settings = [
+        w.setting(b"TBGC", 0.5, 0.5, 0.5),
+        w.setting(b"TFGC", 0.75, 0.75, 0.75),
+        w.setting(b"TOPC", 0.25),
+        w.number(b"TMOD", mode),
+        w.number(b"TINV", inverted),
+        w.setting(b"TSML", 0.75),
+        w.setting(b"TFRQ" if server == "Turbulence2D" else b"TFRE", 3.0),
+        w.setting(b"TSCL", 5.0, 6.0, 7.0),
+    ]
+    nodes = [w.node(server, "A", b"".join(settings))]
+    w.write(path, nodes, [w.link("A", "Color", "Surface", "Diffuse")])
+    return import_shader(path)
+
+
+@pytest.mark.parametrize(
+    "server, mode, blend_type", [("Turbulence2D", 1, "ADD"), ("Turbulence", 0, "MIX")]
+)
+def test_noise_on_diffuse(folder, server, mode, blend_type):
+    shader = import_noise(folder / "noise.lwo", server, mode)
+    color, mix = diffuse_nodes(shader)
+    assert tuple(color.default_value)[:3] == WHITE
+    assert mix.blend_type == blend_type
+    colors = [i.default_value[0] for i in mix.inputs if i.type == "RGBA"]
+    assert colors == [0.5, 0.75]
+    opacity = source(mix.inputs[0])
+    assert opacity.inputs[1].default_value == 0.25
+    noise = source(opacity.inputs[0])
+    assert noise.inputs["Detail"].default_value == 2.0
+    assert noise.inputs["Roughness"].default_value == 0.75
+    place = source(noise.inputs["Vector"])
+    assert tuple(place.inputs["Scale"].default_value) == (5.0, 7.0, 6.0)
+    check_layout(shader.id_data.nodes)
+
+
+@pytest.mark.parametrize("options", [{"mode": 2}, {"inverted": 1}, {"server": "Dots"}])
+def test_noise_that_is_not_supported(folder, capfd, options):
+    shader = import_noise(folder / "noise.lwo", **options)
+    assert not shader.inputs["Base Color"].is_linked
+    assert "node is not used" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize("has_color", [True, False])
+def test_image_on_diffuse(folder, has_color):
+    w = Writer(b"LWO2")
+    background = w.setting(b"IBGC", 0.5, 0.5, 0.5)
+    nodes = [
+        w.node(
+            "Image", "A", w.image("shared.png", background, w.setting(b"IOPC", 0.25))
+        ),
+        w.node("Image", "B", w.image("color.png")),
+    ]
+    links = [w.link("A", "Color", "Surface", "Diffuse")]
+    if has_color:
+        links.append(w.link("B", "Color", "Surface", "Color"))
+    w.write(folder / "diffuse.lwo", nodes, links)
+    shader = import_shader(folder / "diffuse.lwo")
+    color, mix = diffuse_nodes(shader)
+    assert color.is_linked == has_color
+    if has_color:
+        assert source(color).image.name == "color.png"
+    below, above = (i for i in mix.inputs if i.type == "RGBA")
+    assert mix.inputs[0].default_value == 0.25
+    assert tuple(below.default_value)[:3] == (0.5, 0.5, 0.5)
+    assert source(above).image.name == "shared.png"
+    assert source(above).image.colorspace_settings.is_data
+    check_layout(shader.id_data.nodes)
+
+
+def test_noise_needs_the_position():
+    """It is placed on the object, so the pivot of a layer matters."""
+    delete_everything()
+    surf = addon_module("lwo_strut.lwoBase")._obj_surf()
+    base = addon_module("lwo_strut.lwoBase")
+    gen_material = addon_module("gen_material")
+    surf.nodes = base._obj_node()
+    surf.nodes.root = base._obj_nodeRoot()
+    link = base._obj_nodeName()
+    link.name = "Surface"
+    surf.nodes.connections = [link]
+    assert not gen_material.is_projected(surf)
+    noise = base._surf_texture()
+    noise.func, noise.settings = "Turbulence", {"TSML": (0.5,)}
+    surf.textures["Diffuse"] = [noise]
+    assert gen_material.is_projected(surf)
+
+
 def test_images_in_color_layer_node():
     """An image shows on top of a plain color, and is hidden below it."""
     delete_everything()
