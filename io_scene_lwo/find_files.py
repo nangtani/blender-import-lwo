@@ -125,4 +125,18 @@ class FileFinder:
             found = self.join(folder, parts)
             if found:
                 return found
-        return self.search(parts)
+        return self.search(parts) or self.find_nearby(parts)
+
+    def find_nearby(self, parts):
+        """Return the file with the end of this path in one of the folders, or None.
+
+        The images are often in a folder next to the one of the object, while the
+        path starts with folders that only the author had. The name of the file
+        isn't enough here, as these folders can have files of other projects.
+        """
+        for start in range(1, len(parts) - 1):
+            for folder in self.folders:
+                found = self.join(folder, parts[start:])
+                if found:
+                    return found
+        return None

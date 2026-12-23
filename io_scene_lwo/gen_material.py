@@ -20,6 +20,7 @@ import copy
 import math
 import os
 import re
+import struct
 from collections.abc import Callable
 from types import SimpleNamespace
 
@@ -182,12 +183,25 @@ SURFACE_INPUTS = {
     "Reflection": "REFL",
 }
 
+# The values of a Standard material node that a surface has as well.
+STANDARD_VALUES = {
+    "Luminosity": "lumi",
+    "Diffuse": "diff",
+    "Specular": "spec",
+    "Glossiness": "glos",
+    "Reflection": "refl",
+    "Transparency": "tran",
+    "Refraction Index": "rind",
+    "Refraction Blur": "rblr",
+}
+
 # The noise nodes: the names of their settings for the contrast between the small
 # and the large parts, and for the number of sizes.
 NOISES = {"Turbulence2D": ("TSML", "TFRQ"), "Turbulence": ("TSML", "TFRE")}
 
-# LightWave's blending modes for nodes, the others aren't used for noise.
+# LightWave's blending modes for nodes, the others aren't used.
 NOISE_BLEND_TYPES = {0: "MIX", 1: "ADD"}
+ADDITIVE = 1
 
 
 def get_value(texture):
@@ -454,6 +468,93 @@ def skip_invert(surf, node, output):
     return below, links[0].inputoutputname, True
 
 
+def split_chunks(data):
+    """Return the name and the data of each chunk, their sizes have two bytes."""
+    chunks = []
+    while len(data) >= 6:
+        size = int.from_bytes(data[4:6], "big")
+        chunks.append((data[:4], data[6 : 6 + size]))
+        data = data[6 + size + size % 2 :]
+    return chunks
+
+
+def read_attributes(data):
+    """Return the values of a material node in an LWO2 file, by their name."""
+    values = {}
+    for name, block in split_chunks(data):
+        if name == b"META":
+            values.update(read_attributes(block))
+        elif name == b"ADAT":
+            for _, entry in split_chunks(block):
+                chunks = dict(split_chunks(entry))
+                # The type is a name, followed by a chunk with a count and doubles.
+                kind, _, rest = chunks.get(b"VALU", b"").partition(b"\0")
+                if not kind.startswith(b"vparam"):
+                    continue
+                numbers = dict(split_chunks(rest[1 - len(kind) % 2 :]))
+                found = numbers.get(b"VALU", b"")
+                count = int.from_bytes(found[:4], "big")
+                if count and len(found) >= 4 + 8 * count:
+                    key = chunks.get(b"NAME", b"").rstrip(b"\0").decode("latin-1")
+                    values[key] = struct.unpack_from(f">{count}d", found, 4)
+    return values
+
+
+def use_standard_material(surf, node):
+    """Give a surface the values of the Standard node that is its material.
+
+    This node has the same settings as a surface.
+    """
+    values = read_attributes(node.settings.get("SATR") or b"")
+    if len(values.get("Color", ())) == 3:
+        surf.colr = values["Color"]
+    for name, attribute in STANDARD_VALUES.items():
+        if name in values:
+            setattr(surf, attribute, values[name][0])
+
+
+def get_connections(surf):
+    """Return the connections that set the channels of a surface."""
+    material = surf.nodes.material
+    if material is None or material.name != "Standard":
+        return [link for link in surf.nodes.connections if link.name == "Surface"]
+    # The other inputs of the surface are replaced by the material.
+    return [
+        link
+        for link in surf.nodes.connections
+        if link.name == material.tag.name
+        or (link.name == "Surface" and link.inputname in ("Normal", "Bump"))
+    ]
+
+
+def find_background(surf, node):
+    """Return the image that an Image node is put on top of, or None."""
+    for link in surf.nodes.connections:
+        if (link.name, link.inputname) == (node.tag.name, "Bg Color"):
+            below = surf.nodes.find(link.inputnodename)
+            if below and below.image and link.inputoutputname == "Color":
+                return below
+    return None
+
+
+def add_background(surf, node, texture, images):
+    """Return the texture of an Image node, with the image that is below it first."""
+    below = find_background(surf, node)
+    mode = int.from_bytes(node.settings.get("IMOD") or b"", "big")
+    if below is None or (mode == 0 and texture.opac == 1.0):
+        return [texture]
+    background = copy.copy(below.image)
+    background.channel = texture.channel
+    background.image = images.get(background.clipid)
+    if mode not in NOISE_BLEND_TYPES:
+        # The image below has the color, the other one changes it.
+        print(f"WARNING: {surf.name}: blending mode {mode} of an image is not used")
+        return [background]
+    if mode == ADDITIVE:
+        texture.opactype = next(k for k, v in BLEND_TYPES.items() if v == "ADD")
+    return [background, texture]
+
+
 def use_nodes(lwo, images):
     """Use the nodes that are connected to a surface in LWO2 files.
 
@@ -464,17 +565,17 @@ def use_nodes(lwo, images):
     for surf in lwo.surfs.values():
         if get_kind(surf) != "Nodes":
             continue
-        if any(
-            link.name == "Surface" and link.inputname == "Material"
-            for link in surf.nodes.connections
-        ):
+        material = surf.nodes.material
+        if material is not None:
             # The material is used instead of the values of the surface.
             for name in SURFACE_VALUES.values():
                 setattr(surf, name, None)
-        for link in surf.nodes.connections:
+            if material.name == "Standard":
+                use_standard_material(surf, material)
+        for link in get_connections(surf):
             channel = SURFACE_INPUTS.get(link.inputname)
             node = surf.nodes.find(link.inputnodename)
-            if "Surface" != link.name or not channel or not node:
+            if not channel or not node:
                 continue
             output, inverted = link.inputoutputname, False
             if channel in SURFACE_CHANNELS:
@@ -490,6 +591,9 @@ def use_nodes(lwo, images):
                 texture.nega = bool(texture.nega) != inverted
                 texture.image = images.get(texture.clipid)
                 surf.textures[channel] = [texture]
+                if channel == "COLR" and output == "Color":
+                    layers = add_background(surf, node, texture, images)
+                    surf.textures[channel] = layers
             elif channel in SURFACE_CHANNELS and channel != "DIFF":
                 print(f"WARNING: {surf.name}: a {node.name} node is not used")
             elif channel == "DIFF":
