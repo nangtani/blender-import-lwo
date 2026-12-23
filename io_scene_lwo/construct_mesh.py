@@ -380,8 +380,13 @@ def build_objects(lwo, ch):
         # if not 0 == len(ngons):
         # if True:
         if check_ngons:
+            # The stars of a star field are polygons with a single point, Blender
+            # crashes on those. This leaves only the points.
+            if any(len(pol) < 3 for pol in layer_data.pols):
+                me.validate()
+
             bm = bmesh.new()
-            bm.from_mesh(me)  # Causes crashed in star field
+            bm.from_mesh(me)
             if hasattr(bm.faces, "ensure_lookup_table"):
                 bm.faces.ensure_lookup_table()
 

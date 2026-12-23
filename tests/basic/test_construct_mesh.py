@@ -268,3 +268,14 @@ def test_smoothing_angle_of_subpatches(tmp_path):
     assert [m.type for m in ob.modifiers] == ["SUBSURF", "EDGE_SPLIT"]
     assert ob.modifiers[1].use_edge_angle
     assert ob.modifiers[1].split_angle == pytest.approx(math.radians(60))
+
+
+def test_star_field(tmp_path):
+    """Stars are polygons with a single point, Blender used to crash on them."""
+    delete_everything()
+    path = tmp_path / "stars.lwo"
+    write_lwo(path, CUBE_POINTS, [(i,) for i in range(8)] + CUBE_POLYGONS[:1])
+    assert bpy.ops.import_scene.lwo(filepath=str(path)) == {"FINISHED"}
+    (me,) = bpy.data.meshes
+    assert (len(me.vertices), len(me.polygons)) == (8, 1)
+    delete_everything()
