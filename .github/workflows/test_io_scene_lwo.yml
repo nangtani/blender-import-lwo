@@ -3,6 +3,10 @@ name: import_lwo
 on: 
   push:
   pull_request:
+  # Also when a pre-release is changed to a full release, but not for the
+  # pre-release itself.
+  release:
+    types: [released]
   schedule:
     - cron: '0 0 * * *'
 
@@ -75,3 +79,96 @@ jobs:
         pip install -r blender_requirements.txt
         pip list
         python scripts/test_addon.py io_scene_lwo ${{ matrix.blender-version }}
+
+  package:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@v4
+    - uses: nangtani/setup-blender@v1
+      with:
+        version: "5.3"
+    - name: Build the zip
+      run: make package
+    - uses: actions/upload-artifact@v4
+      with:
+        name: package
+        path: io_scene_lwo.zip
+        if-no-files-found: error
+
+  # Attach the zip to the GitHub release, and send it to
+  # https://extensions.blender.org with the notes of the release, see
+  # https://developer.blender.org/docs/features/extensions/ci_cd/
+  extension_release:
+
+    if: github.event_name == 'release'
+    needs: [lint, build, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # To attach the zip
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+      ZIP: io_scene_lwo.zip
+      EXTENSION: blender_import_lwo
+      EXTENSIONS_API: https://extensions.blender.org/api/v1/extensions
+
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: package
+
+    - name: Get the release notes
+      run: |
+        gh release view "$TAG" --json body --jq .body | tr -d '\r' > notes.md
+        gh release view "$TAG" --json url --jq .url > url.txt
+
+    - name: Check the zip, and shorten the notes if needed
+      run: |
+        python3 - <<'PYTHON'
+        import os
+        import sys
+        import tomllib
+        import zipfile
+        from pathlib import Path
+
+        with zipfile.ZipFile(os.environ["ZIP"]) as f:
+            manifest = tomllib.loads(f.read("blender_manifest.toml").decode())
+        found = manifest["id"], "v" + manifest["version"]
+        expected = os.environ["EXTENSION"], os.environ["TAG"]
+        if found != expected:
+            sys.exit(f"::error::The zip has {found}, but the release is {expected}")
+
+        # The site refuses notes of more than 1024 characters. Leave out the last
+        # lines, and link to the release instead.
+        limit = 1024
+        notes = Path("notes.md").read_text(encoding="utf-8").strip()
+        if len(notes) > limit:
+            link = "\n\nFull notes: " + Path("url.txt").read_text().strip()
+            notes = notes[: limit - len(link) + 1].rpartition("\n")[0].rstrip() + link
+            print("::warning::The release notes are too long for the site, the end was left out")
+        Path("notes.md").write_text(notes, encoding="utf-8")
+        print(notes)
+        PYTHON
+
+    - name: Attach the zip to the GitHub release
+      run: gh release upload "$TAG" "$ZIP" --clobber
+
+    - name: Upload to extensions.blender.org
+      env:
+        BLENDER_EXTENSIONS_TOKEN: ${{ secrets.BLENDER_EXTENSIONS_TOKEN }}
+      run: |
+        if [ -z "$BLENDER_EXTENSIONS_TOKEN" ]; then
+          echo "::error::The repository secret BLENDER_EXTENSIONS_TOKEN is not set"
+          exit 1
+        fi
+        # --form-string, as -F would take notes that start with @ or < for a file
+        curl --silent --show-error --fail-with-body --max-time 300 \
+          -X POST "$EXTENSIONS_API/$EXTENSION/versions/upload/" \
+          -H "Authorization: bearer $BLENDER_EXTENSIONS_TOKEN" \
+          -F "version_file=@$ZIP;type=application/zip" \
+          --form-string "release_notes=$(cat notes.md)"

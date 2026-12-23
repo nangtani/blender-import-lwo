@@ -67,7 +67,7 @@ LWO3 files import in the same way as the older formats. The difference is in the
 * A normal map that is connected to the material, or to the surface, is used with its strength
 * For any other type of material only the color and the normal map are used
 
-LWO2 files can have nodes as well. Images that are connected to the color or the normal of the surface are used.
+LWO2 files can have nodes as well. Images that are connected to the color or the normal of the surface are used, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well.
 
 ## Scenes
 
@@ -130,9 +130,16 @@ The code is formatted with `black`, and checked with `pyflakes`, `ruff` and `myp
 On an up-to-date `main`:
 
     make release GIT_TAG=1.5.0
-    make package BLENDER=/path/to/blender
 
-`make release` sets the version, commits it, and pushes the commit and the tag. `make package` builds `io_scene_lwo.zip` with Blender's own tool, attach that to the release on GitHub.
+This sets the version, commits it, and pushes the commit and the tag. Then publish a release for the tag on GitHub, with the release notes. GitHub runs the tests, builds `io_scene_lwo.zip`, attaches it to the release, and sends it with the notes to [extensions.blender.org](https://extensions.blender.org). Pre-releases aren't sent. If a step fails, choose "Re-run failed jobs" on the Actions page.
+
+The site takes up to 1024 characters of notes, longer ones are cut and end with a link to the release.
+
+Sending needs a token from your profile on extensions.blender.org, saved in this repo as an Actions secret with the name `BLENDER_EXTENSIONS_TOKEN`.
+
+To build the zip yourself, with Blender's own tool:
+
+    make package BLENDER=/path/to/blender
 
 ## Questions or Issues
 
