@@ -128,6 +128,39 @@ def test_unused(disabled, capfd):
     assert ("a Marble texture is not used" in capfd.readouterr().out) != disabled
 
 
+def test_crust():
+    data = struct.pack(">fff", 0.4, 0.5, 0.3)
+    tree, _ = make(procedural("COLR", "Crust", data, (1.0, 1.0, 1.0)))
+    (edge,) = [n for n in tree.nodes if n.type == "MAP_RANGE"]
+    assert edge.inputs["From Min"].default_value == pytest.approx(0.4)
+    assert edge.inputs["From Max"].default_value == pytest.approx(0.7)
+    assert source(edge.inputs["Value"]).type == "TEX_VORONOI"
+
+
+@pytest.mark.parametrize("old", [True, False])
+def test_wood(old):
+    size = (0.3, 0.9, 0.5)
+    if old:
+        texture = old_procedural("DIFF", "Wood", tip0=4, tfp0=2.0, tfp1=0.02)
+        texture.tfp2, texture.flags, texture.size, texture.valu = 4.0, 2, size, 128
+    else:
+        data = struct.pack(">Ifff", 4, 2.0, 0.02, 4.0)
+        texture = procedural("DIFF", "Wood", data, (0.5,), axis=1)
+        texture.position.size = size
+    tree, _ = make(texture, old=old, diff=1.0)
+    (edge,) = [n for n in tree.nodes if n.type == "MAP_RANGE"]
+    assert edge.inputs["From Max"].default_value == pytest.approx(0.5)
+    rings = source(source(edge.inputs["Value"]).inputs[0])
+    assert rings.inputs[1].default_value == pytest.approx(0.02)
+    (scale,) = [
+        n for n in tree.nodes if n.type == "VECT_MATH" and n.operation == "MULTIPLY"
+    ]
+    # Around LightWave's Y, that is Z in Blender.
+    assert tuple(scale.inputs[1].default_value) == pytest.approx((0.3, 0.5, 0.0))
+    (noise,) = [n for n in tree.nodes if n.type == "TEX_NOISE"]
+    assert noise.inputs["Detail"].default_value == 3.0
+
+
 def test_too_little_data():
     read_pattern = addon_module("patterns").read_pattern
     assert read_pattern(procedural("COLR", "Fractal Noise", b"\0" * 8)) is None
