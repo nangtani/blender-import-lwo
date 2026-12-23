@@ -124,13 +124,16 @@ The code is formatted with `black`, and checked with `pyflakes`, `ruff` and `myp
 On an up-to-date `main`:
 
     make release GIT_TAG=1.5.0
+
+This sets the version, commits it, and pushes the commit and the tag. Then publish a release for the tag on GitHub, with the release notes. GitHub runs the tests, builds `io_scene_lwo.zip`, attaches it to the release, and sends it with the notes to [extensions.blender.org](https://extensions.blender.org). Pre-releases aren't sent. If a step fails, choose "Re-run failed jobs" on the Actions page.
+
+The site takes up to 1024 characters of notes, longer ones are cut and end with a link to the release.
+
+Sending needs a token from your profile on extensions.blender.org, saved in this repo as an Actions secret with the name `BLENDER_EXTENSIONS_TOKEN`.
+
+To build the zip yourself, with Blender's own tool:
+
     make package BLENDER=/path/to/blender
-
-`make release` sets the version, commits it, and pushes the commit and the tag. `make package` builds `io_scene_lwo.zip` with Blender's own tool, attach that to the release on GitHub.
-
-When the release is published, GitHub sends the zip and the release notes to [extensions.blender.org](https://extensions.blender.org). Attach the zip before publishing. Pre-releases aren't sent. The site takes up to 1024 characters of notes, longer ones are cut and end with a link to the release. If the upload fails, start the `upload_extension` workflow again from the Actions page, with the tag of the release.
-
-This needs a token from your profile on extensions.blender.org, saved in this repo as an Actions secret with the name `BLENDER_EXTENSIONS_TOKEN`.
 
 ## Questions or Issues
 
