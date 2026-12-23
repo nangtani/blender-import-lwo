@@ -24,7 +24,9 @@ The rest of this repo is a project wrapped around the addon to enable testing, t
 
 ## Use
 
-Choose File > Import > LightWave Object (.lwo), or drag a file into the 3D View. These options are available:
+Choose File > Import > LightWave Object (.lwo), or drag files into the 3D View. To import a whole folder, press A in the file browser to select all of its files. A file that can't be read is left out, with a warning.
+
+These options are available:
 
 * **Content Folder:** a folder to look for the images in, with all of the folders inside it. This is usually LightWave's content folder
 * **Apply SubD Modifier:** adds a Subdivision Surface modifier to layers with subpatches
