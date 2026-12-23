@@ -57,7 +57,7 @@ Images on other channels of the older materials are used as well. The Principled
 * Diffuse: the color is multiplied by it
 * Transparency: Alpha, without refraction
 
-On a surface without an image for one of these, that value isn't used. An image with the opacity type Alpha cuts out the image just below it.
+A surface without an image for one of these has the plain value from LightWave. An image with the opacity type Alpha cuts out the image just below it.
 
 Some things can look different from LightWave:
 
@@ -76,6 +76,7 @@ LWO3 files import in the same way as the older formats. The difference is in the
 * Color images that are connected to a Standard, Principled BSDF or Dielectric material are used, as above
 * The roughness, metallic, specular and luminosity of a Principled BSDF are used, and the images that are connected to them. A Dielectric only has the roughness
 * A normal map that is connected to the material, or to the surface, is used with its strength
+* A Standard material has the values and images of the older materials, they are used in the same way
 * For any other type of material only the color and the normal map are used
 
 LWO2 files can have nodes as well. Images that are connected to the color, normal, bump, specular, glossiness, luminosity, transparency or diffuse value of the surface are used, also with an Invert node in between, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well. The color is multiplied by an image or a Turbulence node on the diffuse value. Blender makes another noise pattern than LightWave, only the size and the colors are the same.
@@ -119,7 +120,7 @@ The background doesn't light the scene, unless it uses radiosity. In Cycles the 
 ## Not supported (yet)
 
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
-* Reflection maps, and the transparency, glossiness, reflection and other values of the older materials that have no image. The parser reads these, but they aren't used in the Blender material
+* The reflection, translucency and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
 ## LWO parser
