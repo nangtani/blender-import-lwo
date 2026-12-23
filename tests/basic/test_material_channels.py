@@ -747,6 +747,94 @@ def test_material_node_in_lwo2(folder):
     assert shader.inputs["Alpha"].default_value == 1.0
 
 
+def is_glass(shader, color, roughness, ior):
+    values = [shader.inputs[k].default_value for k in ("Roughness", "IOR")]
+    assert values == [pytest.approx(roughness), pytest.approx(ior)]
+    assert shader.inputs["Transmission Weight"].default_value == 1.0
+    assert shader.inputs["Alpha"].default_value == 1.0
+    base = tuple(shader.inputs["Base Color"].default_value)[:3]
+    return base == pytest.approx(color)
+
+
+@pytest.mark.parametrize("old", [True, False])
+def test_dielectric_in_lwo2(folder, old):
+    """The settings have another layout since LightWave 2018."""
+    w = Writer(b"LWO2")
+    if old:
+        data = (
+            w.setting(b"COLR", 0.25, 0.5, 0.75)
+            + w.setting(b"ROUG", 0.25)
+            + w.setting(b"RRET", 1.25)
+        )
+    else:
+        entries = [
+            w.entry("Color", 0.25, 0.5, 0.75),
+            w.entry("Transmittance", 0.0, 0.0, 0.0),
+            w.entry("Roughness", 0.25),
+            w.entry("Refraction Index", 1.25),
+        ]
+        data = w.block(b"ATTR", w.block(b"META", w.form(b"ADAT", *entries)))
+    nodes = [w.node("Dielectric", "G", data)]
+    links = [w.link("G", "Material", "Surface", "Material")]
+    w.write(folder / "glass.lwo", nodes, links)
+    assert is_glass(import_shader(folder / "glass.lwo"), (0.25, 0.5, 0.75), 0.25, 1.25)
+
+    delete_everything()
+    w.write(folder / "off.lwo", nodes, links, enabled=0)
+    shader = import_shader(folder / "off.lwo")
+    assert shader.inputs["Transmission Weight"].default_value == 0.0
+
+
+def test_images_of_dielectric_in_lwo2(folder, capfd):
+    w = Writer(b"LWO2")
+    nodes = [
+        w.node("Dielectric", "G", w.setting(b"RRET", 1.5)),
+        w.node("Image", "A", w.image("color.png")),
+        w.node("Image", "C", w.image("shared.png")),
+        w.node("Invert", "I"),
+        w.node("NormalMap", "B", w.image("normal.png", w.number(b"IINX", 0))),
+        w.node("Turbulence", "T"),
+    ]
+    links = [
+        w.link("G", "Material", "Surface", "Material"),
+        w.link("A", "Color", "G", "Color"),
+        w.link("C", "Color", "I", "In"),
+        w.link("I", "Out", "G", "Roughness"),
+        w.link("B", "Normal", "G", "Normal"),
+        w.link("T", "Color", "G", "Refraction Index"),
+    ]
+    w.write(folder / "glass.lwo", nodes, links)
+    shader = import_shader(folder / "glass.lwo")
+    assert source(shader.inputs["Base Color"]).image.name == "color.png"
+    invert = source(shader.inputs["Roughness"])
+    assert invert.type == "INVERT"
+    assert source(invert.inputs["Color"]).image.name == "shared.png"
+    normal_map = source(shader.inputs["Normal"])
+    assert source(normal_map.inputs["Color"]).image.name == "normal.png"
+    assert shader.inputs["Transmission Weight"].default_value == 1.0
+    check_layout(shader.id_data.nodes)
+
+    delete_everything()
+    links[1] = w.link("T", "Color", "G", "Color")
+    w.write(folder / "noise.lwo", nodes, links)
+    assert import_shader(folder / "noise.lwo")
+    assert "paint: a Turbulence node is not used" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize("index", [1.0, 1.5])
+def test_transparent_principled_in_lwo3(folder, index):
+    w = Writer(b"LWO3")
+    entries = (w.entry("Transparency", 0.75), w.entry("Refraction Index", index))
+    nodes = [w.node("Principled BSDF", "P", w.form(b"ADAT", *entries))]
+    links = [w.link("P", "Material", "Surface", "Material")]
+    w.write(folder / "p.lwo", nodes, links)
+    shader = import_shader(folder / "p.lwo")
+    alpha, transmission = (1.0, 0.75) if index > 1.0 else (0.25, 0.0)
+    assert shader.inputs["Alpha"].default_value == alpha
+    assert shader.inputs["Transmission Weight"].default_value == transmission
+    assert shader.inputs["IOR"].default_value == 1.5
+
+
 def test_images_on_transparency():
     shader, _ = surface_shader(TRAN={"opac": 0.5, "nega": 1})
     alpha = source(shader.inputs["Alpha"])
@@ -903,6 +991,7 @@ def test_other_materials_keep_the_defaults():
     (shader,) = [n for n in nodes if n.type == "BSDF_PRINCIPLED"]
     assert shader.inputs["Specular IOR Level"].default_value == 0.5
     assert shader.inputs["Emission Strength"].default_value == 0.0
+    assert shader.inputs["Transmission Weight"].default_value == 1.0
     assert not [n for n in nodes if n.type == "TEX_IMAGE"]
 
 

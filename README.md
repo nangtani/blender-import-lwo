@@ -84,12 +84,13 @@ LWO3 files import in the same way as the older formats. The difference is in the
 
 * The color is taken from the material node that is connected to the surface
 * Color images that are connected to a Standard, Principled BSDF or Dielectric material are used, as above
-* The roughness, metallic, specular and luminosity of a Principled BSDF are used, and the images that are connected to them. A Dielectric only has the roughness
+* The roughness, metallic, specular and luminosity of a Principled BSDF are used, and the images that are connected to them. A Principled BSDF that is transparent is glass if it has a refraction index above 1
+* A Dielectric is glass, with its color, roughness and refraction index. The color that light gets on its way through it, the transmittance, isn't used
 * A normal map that is connected to the material, or to the surface, is used with its strength
 * A Standard material has the values and images of the older materials, they are used in the same way
 * For any other type of material only the color and the normal map are used
 
-LWO2 files can have nodes as well. Images that are connected to the color, normal, bump, specular, glossiness, luminosity, transparency or diffuse value of the surface are used, also with an Invert node in between, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well. The color is multiplied by an image or a Turbulence node on the diffuse value. Blender makes another noise pattern than LightWave, only the size and the colors are the same.
+LWO2 files can have nodes as well. A Dielectric material is used as above. Images that are connected to the color, normal, bump, specular, glossiness, luminosity, transparency or diffuse value of the surface are used, also with an Invert node in between, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well. The color is multiplied by an image or a Turbulence node on the diffuse value. Blender makes another noise pattern than LightWave, only the size and the colors are the same.
 
 ## Scenes
 
