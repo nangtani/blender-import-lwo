@@ -74,6 +74,28 @@ def test_search_other_folders(infile, tmp_path, capfd, option):
     assert base_color(node).is_linked
 
 
+def test_find_nearby(tmp_path):
+    """Find images that are in a folder next to the one of the object."""
+    package = type(bpy.types.Scene.ch).__module__
+    find_files = importlib.import_module(f"{package}.find_files")
+    folders = [tmp_path / "Ship" / name for name in ("Lightwave", "Maps", "Other")]
+    for folder in folders:
+        folder.mkdir(parents=True)
+    (folders[1] / "Hull.png").touch()
+    (folders[2] / "wing.png").touch()
+    finder = find_files.FileFinder(str(folders[0] / "ship.lwo"))
+    stored = "F:Objects/WIP/Ship_v02/{}"
+    assert finder.find(stored.format("maps/hull.png")) == str(folders[1] / "Hull.png")
+    # The name alone could be that of a file of another project.
+    assert finder.find(stored.format("maps/wing.png")) is None
+    assert finder.find("wing.png") is None
+
+    # What is in the folder of the object is still found first.
+    (folders[0] / "hull.png").touch()
+    finder = find_files.FileFinder(str(folders[0] / "ship.lwo"))
+    assert finder.find(stored.format("maps/hull.png")) == str(folders[0] / "hull.png")
+
+
 def test_wrong_content_folder(infile, tmp_path):
     with pytest.raises(RuntimeError, match="Content folder not found"):
         bpy.ops.import_scene.lwo(

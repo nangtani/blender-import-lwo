@@ -74,6 +74,10 @@ class Writer:
     def entry(self, name, *values):
         """Return a value of a material node."""
         data = struct.pack(f">I{len(values)}d", len(values), *values)
+        if self.version == b"LWO2":
+            kind = b"vparam3\0" if len(values) == 3 else b"vparam\0\0"
+            value = self.block(b"VALU", kind + self.block(b"VALU", data))
+            return self.block(b"ENTR", self.text(b"NAME", name) + value)
         value = self.form(b"VALU", self.block(BLANK, data))
         return self.form(
             b"ENTR",
@@ -374,6 +378,85 @@ def test_color_layer_node(folder, layers, color):
 def test_color_layer_node_that_is_disabled(folder):
     socket = import_color_layers(folder / "layers.lwo", RED, enabled=0)
     assert tuple(socket.default_value)[:3] == WHITE
+
+
+def standard_node(w, *entries):
+    """Return a Standard material node of an LWO2 file."""
+    values = w.block(b"META", w.number(b"VERS", 1) + w.form(b"ADAT", *entries))
+    return w.node("Standard", "S", w.block(b"SATR", values))
+
+
+def test_standard_node_in_lwo2(folder):
+    w = Writer(b"LWO2")
+    nodes = [
+        standard_node(
+            w,
+            w.entry("Color", 0.25, 0.5, 0.75),
+            w.entry("Diffuse", 1.0),
+            w.entry("Luminosity", 2.0),
+            w.entry("Transparency", 0.25),
+        ),
+        w.node("Image", "A", w.image("color.png")),
+        w.node("NormalMap", "B", w.image("normal.png", w.number(b"IINX", 0))),
+        w.node("Image", "C", w.image("glow.png")),
+    ]
+    links = [
+        w.link("S", "Material", "Surface", "Material"),
+        w.link("B", "Normal", "Surface", "Normal"),
+        # The material is used instead of this one.
+        w.link("C", "Color", "Surface", "Color"),
+    ]
+    w.write(folder / "values.lwo", nodes, links)
+    shader = import_shader(folder / "values.lwo")
+    assert tuple(shader.inputs["Base Color"].default_value)[:3] == (0.25, 0.5, 0.75)
+    assert shader.inputs["Emission Strength"].default_value == 2.0
+    assert shader.inputs["Alpha"].default_value == 0.75
+    normal_map = source(shader.inputs["Normal"])
+    assert source(normal_map.inputs["Color"]).image.name == "normal.png"
+
+    delete_everything()
+    links += [
+        w.link("A", "Color", "S", "Color"),
+        w.link("C", "Color", "S", "Luminosity"),
+    ]
+    w.write(folder / "images.lwo", nodes, links)
+    shader = import_shader(folder / "images.lwo")
+    assert source(shader.inputs["Base Color"]).image.name == "color.png"
+    assert source(shader.inputs["Emission Strength"]).image.name == "glow.png"
+    check_layout(shader.id_data.nodes)
+
+
+@pytest.mark.parametrize("data", [b"", b"META", b"META\0\x40ADAT\0\x20ENTR"])
+def test_standard_node_without_values(folder, data):
+    w = Writer(b"LWO2")
+    links = [w.link("S", "Material", "Surface", "Material")]
+    w.write(folder / "s.lwo", [w.node("Standard", "S", w.block(b"SATR", data))], links)
+    assert import_shader(folder / "s.lwo")
+
+
+@pytest.mark.parametrize("mode", [0, 1, 3])
+def test_image_on_top_of_an_image(folder, capfd, mode):
+    """The mode is that of the upper one: normal, additive, or another one."""
+    w = Writer(b"LWO2")
+    nodes = [
+        w.node("Image", "A", w.image("color.png")),
+        w.node("Image", "C", w.image("glow.png", w.number(b"IMOD", mode))),
+    ]
+    links = [
+        w.link("A", "Color", "C", "Bg Color"),
+        w.link("C", "Color", "Surface", "Color"),
+    ]
+    w.write(folder / "both.lwo", nodes, links)
+    color = source(import_shader(folder / "both.lwo").inputs["Base Color"])
+    warned = "blending mode 3 of an image is not used" in capfd.readouterr().out
+    assert warned == (mode == 3)
+    if mode == 1:
+        assert color.blend_type == "ADD"
+        a, b = (source(i) for i in color.inputs if i.type == "RGBA")
+        assert (a.image.name, b.image.name) == ("color.png", "glow.png")
+        check_layout(color.id_data.nodes)
+    else:
+        assert color.image.name == ("glow.png" if mode == 0 else "color.png")
 
 
 def test_node_that_is_not_used(folder, capfd):
