@@ -20,11 +20,13 @@ import copy
 import os
 import re
 from collections.abc import Callable
+from types import SimpleNamespace
 
 import bpy
 from mathutils import Euler, Matrix
 
 from .lwo_strut.LWO1 import _surf_texture_5
+from .lwo_strut.lwoBase import _surf_texture
 
 # from .NodeArrange import nodemargin, ArrangeNodesOp, values
 
@@ -129,7 +131,18 @@ NODE_HEIGHT = 300
 NODE_HEIGHTS = {"MAPPING": 450}
 
 # The inputs of the Surface node in LWO2 files.
-SURFACE_INPUTS = {"Color": "COLR", "Normal": "NORM"}
+SURFACE_INPUTS = {"Color": "COLR", "Normal": "NORM", "Diffuse": "Diffuse"}
+
+# The Principled BSDF doesn't have a diffuse value, the color is multiplied by it.
+# This isn't DIFF, the textures of the surface itself don't use it yet.
+NODE_CHANNELS = {"Diffuse": (None, False)}
+
+# The noise nodes: the names of their settings for the contrast between the small
+# and the large parts, and for the number of sizes.
+NOISES = {"Turbulence2D": ("TSML", "TFRQ"), "Turbulence": ("TSML", "TFRE")}
+
+# LightWave's blending modes for nodes, the others aren't used for noise.
+NOISE_BLEND_TYPES = {0: "MIX", 1: "ADD"}
 
 
 class _layer:
@@ -203,8 +216,18 @@ def get_layers(surf, channel):
     return [_layer(texture) for texture in textures]
 
 
+def get_noise(surf, channel):
+    """Return the noise on a channel of a surface, or None."""
+    for texture in surf.textures.get(channel, ()):
+        if getattr(texture, "func", None) in NOISES and texture.settings:
+            return texture
+    return None
+
+
 def is_projected(surf):
     """Return whether an image is placed on the object, without a UV map."""
+    if any(get_noise(surf, channel) for channel in get_channels(surf)):
+        return True
     return any(
         layer.projection in PROJECTIONS
         for channel in get_channels(surf)
@@ -289,6 +312,30 @@ def find_mixed_image(surf, mixer):
     return texture
 
 
+def find_noise(node):
+    """Return a texture with the settings of a noise node, or None.
+
+    Its colors have to be plain, and blended in a way that Blender has as well.
+    """
+    if node.name not in NOISES:
+        return None
+    settings = node.settings
+    numbers = {
+        name: int.from_bytes(settings.get(name) or b"", "big")
+        for name in ("TMOD", "TINV")
+    }
+    if numbers["TINV"] or numbers["TMOD"] not in NOISE_BLEND_TYPES:
+        return None
+    if any(
+        name not in settings for name in ("TBGC", "TFGC", "TOPC", *NOISES[node.name])
+    ):
+        return None
+    texture = _surf_texture()
+    texture.type, texture.func = "PROC", node.name
+    texture.settings = {**settings, **numbers}
+    return texture
+
+
 def use_nodes(lwo, images):
     """Use the nodes that are connected to a surface in LWO2 files.
 
@@ -310,6 +357,14 @@ def use_nodes(lwo, images):
                 texture.output = link.inputoutputname
                 texture.image = images.get(texture.clipid)
                 surf.textures[channel] = [texture]
+            elif channel == "Diffuse":
+                links = [k for k in surf.nodes.connections if k.name == node.tag.name]
+                noise = None if links else find_noise(node)
+                if noise and link.inputoutputname == "Color":
+                    noise.channel = channel
+                    surf.textures[channel] = [noise]
+                else:
+                    print(f"WARNING: {surf.name}: a {node.name} node is not used")
             elif channel == "COLR" and link.inputoutputname == "Color":
                 texture = find_mixed_image(surf, node) if node.name == "Mixer" else None
                 if node.name == "Color Layer" and node.textures.get("CTEX"):
@@ -361,8 +416,8 @@ def load_image(image_path, has_colors=True):
     return image
 
 
-def add_mapping(tree, layer, turn, has_pivot):
-    """Add the nodes that place an image on the object, without a UV map.
+def add_place(tree, layer, has_pivot):
+    """Add the nodes that place a texture on the object.
 
     The origin of an object is the pivot of its layer, but the place of an image
     doesn't depend on it. With has_pivot the meshes have the attribute POSITION.
@@ -385,12 +440,17 @@ def add_mapping(tree, layer, turn, has_pivot):
     # A size of zero is one that isn't set.
     x, y, z = (size or 1.0 for size in layer.size)
     place.inputs["Scale"].default_value = (x, z, y)
+    tree.links.new(position, place.inputs["Vector"])
+    return [coordinates, place]
 
+
+def add_mapping(tree, layer, turn, has_pivot):
+    """Add the nodes that place an image on the object, without a UV map."""
+    coordinates, place = add_place(tree, layer, has_pivot)
     center = tree.nodes.new("ShaderNodeMapping")
     center.inputs["Location"].default_value = (0.5, 0.5, 0.5)
     center.inputs["Rotation"].default_value = Matrix(turn).to_euler("XYZ")
 
-    tree.links.new(position, place.inputs["Vector"])
     tree.links.new(place.outputs["Vector"], center.inputs["Vector"])
     return [coordinates, place, center]
 
@@ -555,6 +615,77 @@ def add_channel_images(tree, surf, channel, socket, has_colors, has_pivot):
     return rows
 
 
+def add_noise(tree, texture, socket, has_pivot):
+    """Connect the noise of a node to an input, and return its nodes.
+
+    Blender's noise has another pattern, only the size and the colors are the same.
+    """
+    settings = texture.settings
+    roughness, count = (settings[name][0] for name in NOISES[texture.func])
+    place = SimpleNamespace(
+        center=settings.get("TPOS", (0.0, 0.0, 0.0)),
+        size=settings.get("TSCL", (1.0, 1.0, 1.0)),
+        rotation=settings.get("TROT", (0.0, 0.0, 0.0)),
+    )
+    row = add_place(tree, place, has_pivot)
+
+    noise = tree.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 1.0
+    noise.inputs["Detail"].default_value = max(count - 1.0, 0.0)
+    noise.inputs["Roughness"].default_value = roughness
+    tree.links.new(row[-1].outputs["Vector"], noise.inputs["Vector"])
+
+    opacity = tree.nodes.new("ShaderNodeMath")
+    opacity.operation = "MULTIPLY"
+    opacity.inputs[1].default_value = settings["TOPC"][0]
+    tree.links.new(noise.outputs[0], opacity.inputs[0])
+
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = NOISE_BLEND_TYPES[settings["TMOD"]]
+    a, b = (i for i in mix.inputs if i.type == "RGBA")
+    a.default_value = (*settings["TBGC"], 1.0)
+    b.default_value = (*settings["TFGC"], 1.0)
+    tree.links.new(opacity.outputs[0], mix.inputs[0])
+    (output,) = (o for o in mix.outputs if o.type == "RGBA")
+    tree.links.new(output, socket)
+    return [*row, noise, opacity, mix]
+
+
+def add_diffuse(tree, surf, shader, has_pivot):
+    """Multiply the color by the image or noise on the diffuse value of a surface.
+
+    Return a list with the nodes of each image, as add_channel_images does.
+    """
+    base = shader.inputs["Base Color"]
+    value = tree.nodes.new("ShaderNodeRGBToBW")
+    value.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    noise = get_noise(surf, "Diffuse")
+    if noise:
+        rows = [add_noise(tree, noise, value.inputs["Color"], has_pivot)]
+    else:
+        socket = value.inputs["Color"]
+        rows = add_channel_images(tree, surf, "Diffuse", socket, False, has_pivot)
+    if not value.inputs["Color"].is_linked:
+        tree.nodes.remove(value)
+        return rows
+
+    multiply = tree.nodes.new("ShaderNodeMix")
+    multiply.data_type = "RGBA"
+    multiply.blend_type = "MULTIPLY"
+    multiply.clamp_result = True
+    multiply.inputs[0].default_value = 1.0
+    a, b = (i for i in multiply.inputs if i.type == "RGBA")
+    a.default_value = base.default_value
+    if base.is_linked:
+        tree.links.new(base.links[0].from_socket, a)
+    tree.links.new(value.outputs["Val"], b)
+    (output,) = (o for o in multiply.outputs if o.type == "RGBA")
+    tree.links.new(output, base)
+    rows[-1] += [value, multiply]
+    return rows
+
+
 def set_values(shader, values):
     for name, value in values.items():
         if value is not None:
@@ -583,7 +714,7 @@ def set_principled(surf, shader):
 # as that of another renderer, get_kind has to return it.
 TRANSLATIONS: dict[str, tuple[dict, Callable | None]] = {
     "Surface": (CHANNELS, None),
-    "Nodes": (CHANNELS, None),  # After use_nodes
+    "Nodes": (CHANNELS | NODE_CHANNELS, None),  # After use_nodes
     "Material": (CHANNELS, set_material),
     "Principled": (CHANNELS | PRINCIPLED_CHANNELS, set_principled),
 }
@@ -620,6 +751,9 @@ def lwo2cycles(surf_data, has_pivot=False):
 
     rows = []
     for channel, (name, has_colors) in channels.items():
+        if channel == "Diffuse":  # The color is before this one
+            rows += reversed(add_diffuse(tree, surf_data, d, has_pivot))
+            continue
         socket = d.inputs[name]
         rows += reversed(
             add_channel_images(tree, surf_data, channel, socket, has_colors, has_pivot)
