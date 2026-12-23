@@ -444,16 +444,121 @@ def test_glass(path, capfd):
     assert (tuple(surf.colr), surf.tran, surf.rind) == ((0.5, 0.75, 1.0), 1.0, 1.25)
 
 
+def get_shader(name="Paint"):
+    nodes = bpy.data.materials[name].node_tree.nodes
+    return next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+
+
+@pytest.mark.parametrize("metallic", [0.25, 1.0])
+def test_metallic(path, capfd, metallic):
+    ob = add_mesh()
+    color = (0.5, 0.25, 0.125, 1.0)
+    add_material(ob, Metallic=metallic, Roughness=0.5, Base_Color=color)
+    export(path)
+    assert "not or partly" not in capfd.readouterr().out
+    surf = read(path).surfs["Paint"]
+    assert (surf.refl, surf.clrh, surf.diff) == (metallic, metallic, 1.0 - metallic)
+    assert surf.rblr == 0.5
+
+    reload(path)
+    shader = get_shader()
+    assert shader.inputs["Metallic"].default_value == metallic
+    assert tuple(shader.inputs["Base Color"].default_value) == color
+    assert len(shader.id_data.nodes) == 2
+
+
+@pytest.mark.parametrize("inverted", [False, True])
+def test_metallic_image(path, capfd, inverted):
+    ob = add_mesh()
+    tree, shader = add_material(ob)
+    output = add_image(tree).outputs[0]
+    if inverted:
+        invert = tree.nodes.new("ShaderNodeInvert")
+        tree.links.new(output, invert.inputs["Color"])
+        output = invert.outputs[0]
+    tree.links.new(output, shader.inputs["Metallic"])
+    export(path)
+    assert "not or partly" not in capfd.readouterr().out
+    surf = read(path).surfs["Paint"]
+    textures = {t.channel: t.nega for t in surf.texture_blocks}
+    assert textures == {"REFL": inverted, "DIFF": not inverted}
+
+    reload(path)
+    shader = get_shader()
+    node = shader.inputs["Metallic"].links[0].from_node
+    if inverted:
+        assert node.type == "INVERT"
+        node = node.inputs["Color"].links[0].from_node
+    assert node.image.name == "cc0.png"
+    assert not shader.inputs["Base Color"].is_linked
+    assert shader.outputs[0].links[0].to_node.type == "OUTPUT_MATERIAL"
+
+
+def test_reflection_is_not_metallic(path):
+    """Only what the export makes of a metal is imported as one."""
+    ob = add_mesh()
+    add_material(ob, Metallic=0.5)
+    export(path)
+    x = read(path)
+    for name, value in (("clrh", 1.0), ("refl", 0.25), ("diff", 0.75)):
+        surf = x.surfs["Paint"]
+        old = getattr(surf, name)
+        setattr(surf, name, value)
+        x.write(path)
+        setattr(surf, name, old)
+        reload(path)
+        assert get_shader().inputs["Metallic"].default_value == 0.0
+        assert get_shader().outputs[0].links[0].to_node.type == "ADD_SHADER"
+
+
+def test_normal_map(path, capfd):
+    ob = add_mesh()
+    ob.data.uv_layers.new(name="Other")
+    tree, shader = add_material(ob)
+    normal = tree.nodes.new("ShaderNodeNormalMap")
+    normal.uv_map = "Other"
+    normal.inputs["Strength"].default_value = 0.5
+    bump = tree.nodes.new("ShaderNodeBump")
+    tree.links.new(normal.outputs[0], bump.inputs["Normal"])
+    tree.links.new(bump.outputs[0], shader.inputs["Normal"])
+    export(path)  # Without an image it doesn't do anything.
+    assert "not or partly" not in capfd.readouterr().out
+    assert read(path).surfs["Paint"].nodes is None
+
+    image = add_image(tree)
+    tree.links.new(image.outputs[0], normal.inputs["Color"])
+    tree.links.new(image.outputs[0], bump.inputs["Height"])
+    tree.links.new(image.outputs[0], shader.inputs["Base Color"])
+    export(path)
+    assert "not or partly" not in capfd.readouterr().out
+    surf = read(path).surfs["Paint"]
+    assert {t.channel for t in surf.texture_blocks} == {"COLR", "BUMP"}
+    node = surf.nodes.find("NormalMap (1)")
+    assert (node.image.uvname, node.settings["IBMP"]) == ("Other", (0.5,))
+
+    reload(path)
+    shader = get_shader()
+    assert shader.inputs["Base Color"].links[0].from_node.image.name == "cc0.png"
+    bump = shader.inputs["Normal"].links[0].from_node
+    normal = bump.inputs["Normal"].links[0].from_node
+    assert (bump.type, normal.type, normal.uv_map) == ("BUMP", "NORMAL_MAP", "Other")
+    assert normal.inputs["Strength"].default_value == 0.5
+    assert normal.inputs["Color"].links[0].from_node.image.name.startswith("cc0.png")
+
+
 def test_problems(path, capfd):
     ob = add_mesh()
-    tree, shader = add_material(ob, Metallic=1.0)
+    tree, shader = add_material(ob, Coat_Weight=1.0)
     noise = tree.nodes.new("ShaderNodeTexNoise")
     tree.links.new(noise.outputs[0], shader.inputs["Roughness"])
     normal = tree.nodes.new("ShaderNodeNormalMap")
+    normal.space = "OBJECT"
+    tree.links.new(add_image(tree).outputs[0], normal.inputs["Color"])
     tree.links.new(normal.outputs[0], shader.inputs["Normal"])
     export(path)
     out = capfd.readouterr().out
-    for text in ("metallic", "textures that aren't images", "normal maps"):
+    normal_maps = "normal maps that aren't in tangent space"
+    for text in ("coat", "textures that aren't images", normal_maps):
         assert f"not or partly exported: {text} (Paint)" in out
 
 

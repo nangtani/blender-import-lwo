@@ -18,6 +18,7 @@
 
 from .gen_material import (
     add_reflection_clips,
+    use_metallic,
     use_nodes,
     use_old_glossiness,
     use_reflection_images,
@@ -50,6 +51,7 @@ def read_object(filepath, ch, find_image=None):
         lwo.validate_lwo()
         use_old_glossiness(lwo)
         use_nodes(lwo, ch.images)
+        use_metallic(lwo)
         # A script can set cancel_search to leave missing images out.
         reflected = use_reflection_images(lwo, ch.images)
         missing = [] if cancel_search else use_stored_paths(lwo)
