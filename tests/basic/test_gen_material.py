@@ -148,7 +148,8 @@ def test_layers():
         make_texture(ordinal=b"\x90", opac=0.25, opactype=7),
         make_texture(ordinal=b"\x80", nega=1),
         make_texture(enab=0),
-        make_texture(channel="BUMP"),
+        make_texture(channel="TRAN"),
+        make_texture(type="PROC"),
     )
     assert len(images_of(material)) == 2
     top = source(base_color(material))
@@ -158,6 +159,28 @@ def test_layers():
     below, above = (i for i in top.inputs if i.type == "RGBA")
     assert source(below).type == "INVERT"
     assert source(above).type == "TEX_IMAGE"
+
+
+@pytest.mark.parametrize("wrap", [(0, 0), (1, 1)])
+def test_alpha_layer(wrap):
+    """It only cuts out the layer that is just below it."""
+    material = make_material(
+        make_texture(ordinal=b"\x80"),
+        make_texture(ordinal=b"\x90", opac=0.5, wrap=wrap),
+        make_texture(ordinal=b"\xa0", opactype=5, nega=1),
+    )
+    assert len(images_of(material)) == 3
+    mix = source(base_color(material))
+    below, above = (i for i in mix.inputs if i.type == "RGBA")
+    assert source(below).type == source(above).type == "TEX_IMAGE"
+    factor = source(mix.inputs[0])
+    mask = source(factor.inputs[0])
+    assert mask.type == "INVERT"
+    assert source(mask.inputs["Color"]).image.colorspace_settings.is_data
+    if wrap == (0, 0):
+        factor = source(factor.inputs[1])
+        assert source(factor.inputs[0]) == source(above)
+    assert factor.inputs[1].default_value == 0.5
 
 
 def test_image_that_is_not_repeated():
