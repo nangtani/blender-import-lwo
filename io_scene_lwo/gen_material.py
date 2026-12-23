@@ -133,6 +133,7 @@ SURFACE_CHANNELS: dict[str, tuple[str | None, bool]] = {
     "SPEC": ("Specular IOR Level", False),
     "LUMI": ("Emission Strength", False),
     "GLOS": (None, False),
+    "TRAN": (None, False),
     "BUMP": (None, False),
     "DIFF": (None, False),
 }
@@ -157,6 +158,7 @@ SURFACE_INPUTS = {
     "Specular": "SPEC",
     "Luminosity": "LUMI",
     "Glossiness": "GLOS",
+    "Transparency": "TRAN",
     "Bump": "BUMP",
     "Diffuse": "DIFF",
 }
@@ -771,6 +773,22 @@ def add_glossiness(tree, surf, shader, has_pivot):
     return rows
 
 
+def add_transparency(tree, surf, shader, has_pivot):
+    """Use the images on the transparency of a surface, the opposite of alpha."""
+    alpha = tree.nodes.new("ShaderNodeMath")
+    alpha.operation = "SUBTRACT"
+    alpha.use_clamp = True
+    alpha.inputs[0].default_value = 1.0
+    socket = alpha.inputs[1]
+    rows = add_channel_images(tree, surf, "TRAN", socket, False, has_pivot, surf.tran)
+    if not socket.is_linked:
+        tree.nodes.remove(alpha)
+        return rows
+    tree.links.new(alpha.outputs[0], shader.inputs["Alpha"])
+    rows[-1].append(alpha)
+    return rows
+
+
 def add_bumps(tree, surf, shader, has_pivot):
     """Use the images on the bump channel of a surface, on top of a normal map.
 
@@ -844,6 +862,7 @@ def add_surface_images(tree, surf, shader, has_pivot):
         if base.is_linked:
             tree.links.new(base.links[0].from_socket, emission)
     rows += reversed(add_glossiness(tree, surf, shader, has_pivot))
+    rows += reversed(add_transparency(tree, surf, shader, has_pivot))
     bump_rows, bumps = add_bumps(tree, surf, shader, has_pivot)
     rows += reversed(bump_rows)
     rows += reversed(add_diffuse(tree, surf, shader, has_pivot))
