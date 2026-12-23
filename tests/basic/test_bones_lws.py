@@ -58,6 +58,14 @@ def is_same(a, b):
     return all((x - y).length < 1e-4 for x, y in zip(a.col, b.col, strict=True))
 
 
+def get_curves(ob):
+    action = ob.animation_data.action
+    if hasattr(action, "layers") and action.layers:
+        bags = action.layers[0].strips[0].channelbags
+        return [curve for bag in bags for curve in bag.fcurves]
+    return action.fcurves  # Before Blender 4.4
+
+
 def get_points(ob):
     mesh = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
     return [ob.matrix_world @ x.co for x in mesh.vertices]
@@ -98,7 +106,7 @@ def test_animation(load, rest):
     pivot = "PivotRotation 10 20 30"
     objects = load(null("A"), bone("B", (0, 1, 0), OWNER, pivot, rest=rest, **channels))
     rig = objects["A Bones"]
-    frames = {len(x.keyframe_points) for x in rig.animation_data.action.fcurves}
+    frames = {len(x.keyframe_points) for x in get_curves(rig)}
     # Only the last one can't be done with the keys of LightWave.
     assert (max(frames) == 2) == (rest != (20, 50, -10))
     for frame in (0, 12, 30):
