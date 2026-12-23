@@ -286,7 +286,10 @@ def test_missing_normal_map(folder, capfd):
     write_principled(folder / "missing.lwo", {}, images, links)
     shader = import_shader(folder / "missing.lwo")
     assert "Images not found: lost.png." in capfd.readouterr().out
-    image = source(source(shader.inputs["Normal"]).inputs["Color"]).image
+    assert not shader.inputs["Normal"].is_linked
+    # Only the last node has to be connected if the image is found later.
+    (normal_map,) = [n for n in shader.id_data.nodes if n.type == "NORMAL_MAP"]
+    image = source(normal_map.inputs["Color"]).image
     assert image.colorspace_settings.is_data
 
 

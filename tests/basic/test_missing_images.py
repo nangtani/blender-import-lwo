@@ -1,5 +1,6 @@
 """Check that a file can be imported if its images aren't found."""
 
+import importlib
 import os
 import shutil
 
@@ -28,14 +29,20 @@ def image_node():
     return node
 
 
+def base_color(node):
+    (shader,) = [n for n in node.id_data.nodes if n.type == "BSDF_PRINCIPLED"]
+    return shader.inputs["Base Color"]
+
+
 def test_find_missing_image(infile, tmp_path, capfd):
     assert bpy.ops.import_scene.lwo(filepath=str(infile)) == {"FINISHED"}
     assert "Images not found: cc0.png." in capfd.readouterr().out
     assert len(bpy.data.meshes) == 1
 
+    # It would make the surface pink.
     node = image_node()
-    (link,) = node.outputs["Color"].links
-    assert link.to_socket.name == "Base Color"
+    assert not node.outputs["Color"].links
+    assert not base_color(node).is_linked
     assert not os.path.isfile(bpy.path.abspath(node.image.filepath))
 
     # The image can be found with what Blender has for this.
@@ -47,6 +54,40 @@ def test_find_missing_image(infile, tmp_path, capfd):
     assert os.path.samefile(found, folder / "cc0.png")
     node.image.reload()
     assert node.image.size[0] > 1
+
+
+@pytest.mark.parametrize("option", [True, False])
+def test_search_other_folders(infile, tmp_path, capfd, option):
+    """Look in the Content Folder, or in the project that the object is part of."""
+    folder = tmp_path / "Project" / "Objects" / "Ships"
+    images = tmp_path / ("Library" if option else "Project") / "Images" / "Maps"
+    folder.mkdir(parents=True)
+    images.mkdir(parents=True)
+    shutil.copy(infile, folder)
+    shutil.copy("tests/basic/src/LWO2/box/cc0.png", images / "CC0.png")
+    options = {"CONTENT_FOLDER": str(tmp_path / "Library")} if option else {}
+    path = str(folder / os.path.basename(infile))
+    assert bpy.ops.import_scene.lwo(filepath=path, **options) == {"FINISHED"}
+    assert "Images not found" not in capfd.readouterr().out
+    node = image_node()
+    assert os.path.samefile(bpy.path.abspath(node.image.filepath), images / "CC0.png")
+    assert base_color(node).is_linked
+
+
+def test_wrong_content_folder(infile, tmp_path):
+    with pytest.raises(RuntimeError, match="Content folder not found"):
+        bpy.ops.import_scene.lwo(
+            filepath=str(infile), CONTENT_FOLDER=str(tmp_path / "nothing")
+        )
+
+
+def test_never_search_home_folder(tmp_path, monkeypatch):
+    package = type(bpy.types.Scene.ch).__module__
+    find_files = importlib.import_module(f"{package}.find_files")
+    folder = str(tmp_path / "Objects")
+    assert find_files.guess_folder(folder) == str(tmp_path)
+    monkeypatch.setattr(find_files.os.path, "expanduser", lambda x: str(tmp_path))
+    assert find_files.guess_folder(folder) == folder
 
 
 def test_leave_out_missing_image(infile, capfd):

@@ -26,14 +26,15 @@ The rest of this repo is a project wrapped around the addon to enable testing, t
 
 Choose File > Import > LightWave Object (.lwo), or drag a file into the 3D View. These options are available:
 
+* **Content Folder:** a folder to look for the images in, with all of the folders inside it. This is usually LightWave's content folder
 * **Apply SubD Modifier:** adds a Subdivision Surface modifier to layers with subpatches
 * **Load Hidden Layers:** also imports the layers that are hidden in the file
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
 
-LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it.
+LWO files store the path that each image had on the computer the file was saved on. The addon uses the image at that path if there is one. Otherwise it looks for an image with the same name in the folder of the object, and the folders below it. After that it looks in the Content Folder. If that isn't set, it uses up to four folders above the object, and the whole project if the object is in a folder with a name like "Objects".
 
-If some images aren't found, the import goes on without them and shows a warning. Their surfaces are pink in the rendered view until the images are found. Use File > External Data > Find Missing Files to look for them in another folder. This is part of Blender, and also looks in the folders below it.
+If some images aren't found, the import goes on without them and shows a warning. Their surfaces have the plain color from LightWave. The easiest way to fix this is to import the file again with the Content Folder set. The nodes of a missing image are also in the material, without a connection to the Principled BSDF. So you can use File > External Data > Find Missing Files, which is part of Blender, and connect the last node yourself.
 
 ## What is imported
 
@@ -54,7 +55,7 @@ Some things can look different from LightWave:
 * Projections use the pivot of a layer as their origin
 * The seam of cylindrical and spherical projections can be at another side
 
-Front projections, and images that Blender can't open, are added to the material but not connected.
+Front projections, and images that are missing or that Blender can't open, are added to the material but not connected.
 
 ### LWO3
 

@@ -17,10 +17,10 @@
 # ##### END GPL LICENSE BLOCK #####
 
 """
-Find the files that a scene uses.
+Find the files that a scene or an object uses.
 
 LightWave stores paths that start at its content folder, or the whole path on the
-computer that the scene was saved on. The scene doesn't say what the content folder
+computer that the file was saved on. The file doesn't say what the content folder
 was, and the files have often been moved since.
 """
 
@@ -37,14 +37,16 @@ def split_path(path):
 
 
 def guess_folder(folder):
-    """Return the folder of the project that a scene in this folder is part of."""
+    """Return the folder of the project that a file in this folder is part of."""
+    home = os.path.expanduser("~")
     path = folder
     for _ in range(LEVELS):
         path, name = os.path.split(path)
-        if not name:
+        # Never search everything that somebody has.
+        if not name or path == home:
             break
-        # The names are like "Scenes" or "5.6Scenes".
-        if re.search(r"scenes?$", name, re.IGNORECASE):
+        # The names are like "Scenes", "5.6Scenes" or "Objects".
+        if re.search(r"(scene|object)s?$", name, re.IGNORECASE):
             folder = path
     # Never search a whole disk.
     return folder if os.path.dirname(folder) != folder else None

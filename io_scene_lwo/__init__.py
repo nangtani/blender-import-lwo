@@ -120,6 +120,12 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default="*.lwo;*.lwo2", options={"HIDDEN"})
 
+    CONTENT_FOLDER: StringProperty(
+        name="Content Folder",
+        description="Folder to look for the images in, with all of the folders "
+        "inside it. If this is empty, the folders around the object are used",
+        subtype="DIR_PATH",
+    )
     ADD_SUBD_MOD: BoolProperty(
         name="Apply SubD Modifier",
         description="Apply the Subdivision Surface modifier to layers with Subpatches",
@@ -153,9 +159,14 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         ch.skel_to_arm = self.SKEL_TO_ARM
         ch.use_existing_materials = self.USE_EXISTING_MATERIALS
         ch.images = {}
+        folder = bpy.path.abspath(self.CONTENT_FOLDER)
+        if folder and not os.path.isdir(folder):
+            self.report({"ERROR"}, f"Content folder not found: {folder}")
+            return {"CANCELLED"}
 
         try:
-            lwo, missing = read_object(self.filepath, ch)
+            finder = FileFinder(self.filepath, folder)
+            lwo, missing = read_object(self.filepath, ch, finder.find)
             build_objects(lwo, ch)
         except lwoUnsupportedFileException as err:
             self.report({"ERROR"}, str(err))
@@ -167,8 +178,8 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         if missing:
             self.report(
                 {"WARNING"},
-                f"Images not found: {list_names(missing)}. Use File > External Data > "
-                "Find Missing Files to look for them in another folder",
+                f"Images not found: {list_names(missing)}. Set the Content Folder "
+                "to look for them in another folder",
             )
         return {"FINISHED"}
 
