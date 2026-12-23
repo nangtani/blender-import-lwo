@@ -16,14 +16,16 @@
 #
 # ##### END GPL LICENSE BLOCK #####
 
-"""Build a LightWave scene, as it is at the frame that it was saved on."""
+"""Build a LightWave scene, at the frame that it was saved on, and animate it."""
 
 import math
 import os
+from functools import partial
 
 import bpy
 from mathutils import Euler, Matrix, Vector
 
+from .construct_animation import animate_hidden, animate_item, animate_setting
 from .construct_mesh import build_layers
 from .read_object import read_object
 
@@ -48,6 +50,9 @@ LIGHT_PLUGINS = {
 # the irradiance, which has to be pi for that.
 PHYSICAL_VERSION = 8
 
+# How many frames are used to find out how far a camera sees
+SAMPLES = 9
+
 
 class _result:
     """What couldn't be imported."""
@@ -57,6 +62,7 @@ class _result:
         self.failed = []  # Files that can't be read
         self.images = []
         self.bones = 0
+        self.plugins = 0  # Items that are moved by a plugin
 
 
 def swap(values):
@@ -85,6 +91,14 @@ def get_value(item, time, default, *keywords):
         if values:
             return values[0]
     return default
+
+
+def get_angle(item, version, time, default, *keywords):
+    """Return an angle in radians, in the file only envelopes have those."""
+    value = get_value(item, time, default, *keywords)
+    if version >= 3 and any(item.envelopes.get(keyword) for keyword in keywords):
+        return value
+    return math.radians(value)
 
 
 class _objects:
@@ -222,7 +236,8 @@ def build_light(item):
 def set_light(light, item, version, time, distance):
     """Set the color and the strength, and the cone of a spot light.
 
-    distance is how far the light is from the middle of the scene.
+    distance is how far the light is from the middle of the scene. Return the
+    strength in Blender for an intensity of 1.
     """
     if item.color:
         light.color = item.color
@@ -231,14 +246,13 @@ def set_light(light, item, version, time, distance):
             scale = 255 if version < 3 else 1
             light.color = [x / scale for x in colors]
 
+    intensity = get_value(item, time, 1.0, "LightIntensity", "LgtIntensity")
     # The radiance of a white surface that faces the light
-    strength = get_value(item, time, 1.0, "LightIntensity", "LgtIntensity")
-    if version >= PHYSICAL_VERSION:
-        strength /= math.pi
+    strength = 1 / math.pi if version >= PHYSICAL_VERSION else 1.0
 
     if "SUN" == light.type:
-        light.energy = strength * math.pi
-        return
+        light.energy = intensity * strength * math.pi
+        return strength * math.pi
 
     # Blender's lights always get weaker with the square of the distance. Use the
     # power that gives the same light as LightWave does at one distance. That is
@@ -253,38 +267,62 @@ def set_light(light, item, version, time, distance):
     elif size > 0 and item.falloff:
         distance = size
     area = math.pi if "AREA" == light.type else 4 * math.pi
-    light.energy = strength * math.pi * area * distance**2
+    strength *= math.pi * area * distance**2
+    light.energy = intensity * strength
 
     if "SPOT" == light.type:
-        cone = get_value(item, time, 30.0, "LightConeAngle", "ConeAngle")
-        edge = get_value(item, time, 5.0, "LightEdgeAngle", "EdgeAngle")
+        cone = get_angle(item, version, time, 30.0, "LightConeAngle", "ConeAngle")
+        edge = get_angle(item, version, time, 5.0, "LightEdgeAngle", "EdgeAngle")
         # LightWave has the angle from the middle to the edge.
-        light.spot_size = min(max(math.radians(2 * cone), math.radians(1)), math.pi)
+        light.spot_size = min(max(2 * cone, math.radians(1)), math.pi)
         light.spot_blend = min(max(edge / cone, 0.0), 1.0) if cone else 0.0
+    return strength
+
+
+def animate_light(light, item, version, fps, strength):
+    """strength is the one in Blender for an intensity of 1."""
+    keywords = ("LightIntensity", "LgtIntensity")
+    animate_setting(light, "energy", item, fps, strength, *keywords)
+    scale = 1 / 255 if version < 3 else 1.0
+    animate_setting(light, "color", item, fps, scale, "LightColor")
+    if "SPOT" == light.type:
+        scale = math.radians(2) if version < 3 else 2.0
+        keywords = ("LightConeAngle", "ConeAngle")
+        animate_setting(light, "spot_size", item, fps, scale, *keywords)
 
 
 def build_camera(item, time):
     camera = bpy.data.cameras.new(item.name or "Camera")
     height = item.aperture_height or 0.015
     zoom = get_value(item, time, 3.2, "ZoomFactor")
-    # The zoom is the focal length, relative to half of the height of the film.
     camera.sensor_fit = "VERTICAL"
+    # Blender has a limit for how small the film is.
     camera.sensor_height = height * 1000
-    camera.lens = zoom * height * 500
-    if camera.sensor_height > height * 1001:
-        # Blender has a limit for how small the film is.
-        camera.lens = zoom * camera.sensor_height / 2
+    # The zoom is the focal length, relative to half of the height of the film.
+    camera.lens = zoom * camera.sensor_height / 2
     return camera
+
+
+def get_euler(ob, angles, previous=None):
+    """Turn heading, pitch and bank into the rotation of an object.
+
+    The angles are close to the ones of the previous rotation if that is given.
+    """
+    heading, pitch, bank = angles
+    if ob.type not in ("CAMERA", "LIGHT"):
+        return Euler((-pitch, -bank, -heading), ob.rotation_mode)
+    if not bank:
+        return Euler((math.pi / 2 - pitch, 0.0, -heading), ob.rotation_mode)
+    matrix = rotation(angles) @ TURN
+    if previous is None:
+        return matrix.to_euler(ob.rotation_mode)
+    return matrix.to_euler(ob.rotation_mode, previous)
 
 
 def place(ob, item, time):
     """Set where an object is, relative to its parent."""
     position, angles, scale = item.motion(time)
-    matrix = rotation(angles)
-    if any(item.pivot_rotation):
-        matrix = rotation(item.pivot_rotation) @ matrix
     if ob.type in ("CAMERA", "LIGHT"):
-        matrix = matrix @ TURN
         ob.rotation_mode = "XYZ"
         # Only area lights have a size. X and Y are across the light.
         scale = scale if "LIGHT" == ob.type else (1.0, 1.0, 1.0)
@@ -293,7 +331,10 @@ def place(ob, item, time):
         ob.rotation_mode = "YXZ"
         ob.scale = swap(scale)
     ob.location = swap(position)
-    ob.rotation_euler = matrix.to_euler(ob.rotation_mode)
+    ob.rotation_euler = get_euler(ob, angles)
+    # This turns around the axes of the parent, after the rotation.
+    pivot = rotation(item.pivot_rotation)
+    ob.delta_rotation_euler = pivot.to_euler(ob.rotation_mode)
 
 
 def set_parent(ob, parent, pivot):
@@ -393,7 +434,32 @@ def add_items(lws, objects, collection, time):
     return built
 
 
-def build_scene(context, lws, ch, finder, use_settings=True):
+def animate(lws, built, strengths):
+    """Add the animation, strengths has the ones of the lights for an intensity of 1."""
+    for ob, item in built.values():
+        animate_item(ob, item, lws, partial(get_euler, ob))
+        if animate_hidden(ob, item, lws, is_hidden):
+            ob.hide_set(False)
+        if "LIGHT" == ob.type:
+            strength = strengths[item.id]
+            animate_light(ob.data, item, lws.version, lws.fps, strength)
+        elif "CAMERA" == ob.type:
+            # The lens is this much longer for each step of the zoom.
+            scale = ob.data.sensor_height / 2
+            animate_setting(ob.data, "lens", item, lws.fps, scale, "ZoomFactor")
+
+
+def set_clip_end(built, meshes):
+    """Let the cameras see everything, ships are often larger than Blender expects."""
+    # The stars around a scene are points.
+    middle, radius = get_bounds([ob for ob in meshes if len(ob.data.vertices)])
+    for ob, _ in built.values():
+        if "CAMERA" == ob.type:
+            distance = (ob.matrix_world.translation - middle).length
+            ob.data.clip_end = max(ob.data.clip_end, 2 * (distance + radius))
+
+
+def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True):
     """Add a scene to a new collection, return what couldn't be imported."""
     result = _result()
     frame = lws.current_frame
@@ -421,6 +487,10 @@ def build_scene(context, lws, ch, finder, use_settings=True):
         view_layer.active_layer_collection = active
 
     result.bones = sum("bone" == x.kind for x in lws.items)
+    result.plugins = sum(
+        any("ItemMotionHandler" == p.type and p.enabled for p in x.plugins)
+        for _, x in built.values()
+    )
     for ob, item in built.values():
         parent = built.get(get_parent(item))
         if parent and parent[0] != ob:
@@ -438,16 +508,13 @@ def build_scene(context, lws, ch, finder, use_settings=True):
     meshes = [ob for ob, _ in built.values() if "MESH" == ob.type]
     # The stars around a scene are points. The lights aren't for those.
     middle, radius = get_bounds([ob for ob in meshes if len(ob.data.polygons)])
-    far_middle, far_radius = get_bounds([ob for ob in meshes if len(ob.data.vertices)])
+    strengths = {}
     for ob, item in built.values():
-        distance = (ob.matrix_world.translation - middle).length
         if "LIGHT" == ob.type:
+            distance = (ob.matrix_world.translation - middle).length
             distance = max(distance, radius / 10)
-            set_light(ob.data, item, lws.version, time, distance)
-        elif "CAMERA" == ob.type:
-            # Ships are often larger than what a new camera shows.
-            distance = (ob.matrix_world.translation - far_middle).length
-            ob.data.clip_end = max(ob.data.clip_end, 2 * (distance + far_radius))
+            strengths[item.id] = set_light(ob.data, item, lws.version, time, distance)
+    set_clip_end(built, meshes)
 
     if use_settings:
         cameras = [x for x in built.values() if "camera" == x[1].kind]
@@ -456,5 +523,15 @@ def build_scene(context, lws, ch, finder, use_settings=True):
             cameras[number if 0 <= number < len(cameras) else 0] if cameras else None
         )
         set_scene(context.scene, lws, frame, camera)
+    if use_animation:
+        scene = context.scene
+        before = scene.frame_current
+        animate(lws, built, strengths)
+        start, end = lws.first_frame or 0, lws.last_frame or 0
+        if any(ob.animation_data for ob, _ in built.values()) and end > start:
+            for i in range(SAMPLES):
+                scene.frame_set(start + (end - start) * i // (SAMPLES - 1))
+                set_clip_end(built, meshes)
+        scene.frame_set(before)
     view_layer.update()
     return result
