@@ -279,3 +279,41 @@ def test_star_field(tmp_path):
     (me,) = bpy.data.meshes
     assert (len(me.vertices), len(me.polygons)) == (8, 1)
     delete_everything()
+
+
+@pytest.mark.parametrize("short", [(8,), (8, 9)])
+def test_hole_next_to_short_polygon(tmp_path, short):
+    """A polygon with a hole uses points twice, it has to stay."""
+    square = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0)]
+    hole = [(1, 1, 0), (1, 2, 0), (2, 2, 0), (2, 1, 0)]
+    other = [(5, 0, 0), (6, 0, 0), (6, 1, 0)]
+    keyhole = (0, 1, 2, 3, 0, 4, 5, 6, 7, 4)
+    path = tmp_path / "hole.lwo"
+    write_lwo(
+        path,
+        square + hole + other,
+        # The short one is first, so the numbers of the others change.
+        [short, keyhole, (8, 9, 10)],
+        surf_tags=[0, 0, 1],
+        uvs=[(i, 0, 0) for i in range(11)],
+        polygon_uvs=[(9, 2, 0.25, 0.75)],
+    )
+    mesh = import_mesh(path)
+
+    areas = {0: 0.0, 1: 0.0}
+    for polygon in mesh.polygons:
+        areas[polygon.material_index] += polygon.area
+    assert areas == pytest.approx({0: 8.0, 1: 0.5})
+
+    uvs = mesh.uv_layers["UV"].data
+    found = {loop.vertex_index: tuple(uvs[loop.index].uv) for loop in mesh.loops}
+    assert found.pop(9) == (0.25, 0.75)
+    assert set(found.values()) == {(0.0, 0.0)}
+
+
+def test_polygon_with_two_points_is_an_edge(tmp_path):
+    path = tmp_path / "edge.lwo"
+    write_lwo(path, CUBE_POINTS, [(6, 7), CUBE_POLYGONS[0]])
+    mesh = import_mesh(path)
+    assert len(mesh.polygons) == 1
+    assert (6, 7) in {tuple(sorted(edge.vertices)) for edge in mesh.edges}
