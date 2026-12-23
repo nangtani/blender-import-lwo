@@ -346,6 +346,7 @@ class Exporter:
         self.materials = {}  # {name of the surface: material}
         self.bump_sizes = {}  # {(surface, UV map): size of the image on the object}
         self.uv_maps = {}  # {surface: the UV map that images use by default}
+        self.uv_names = {}  # {surface: names of the UV maps on its objects}
 
     def export(self, objects, path):
         """Write the objects, and return how many there were."""
@@ -458,3 +459,5 @@ class Exporter:
                     self.bump_sizes.setdefault((names[slot], uvs.name), size)
         for slot in np.unique(slots).tolist():
             self.uv_maps.setdefault(names[slot], default)
+            found = self.uv_names.setdefault(names[slot], set())
+            found.update(uvs.name for uvs in me.uv_layers)

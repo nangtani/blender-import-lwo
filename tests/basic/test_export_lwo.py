@@ -506,6 +506,28 @@ def test_images_that_are_left_out(path, capfd):
     assert not read(path).surfs["Paint"].texture_blocks
 
 
+def test_missing_uv_map(path, capfd):
+    ob = add_mesh()
+    tree, shader = add_material(ob)
+    node = add_image(tree)
+    uv_map = tree.nodes.new("ShaderNodeUVMap")
+    uv_map.uv_map = "Other"
+    tree.links.new(uv_map.outputs[0], node.inputs[0])
+    tree.links.new(node.outputs[0], shader.inputs["Base Color"])
+    export(path)
+    out = capfd.readouterr().out
+    assert "images with a UV map that the object doesn't have (Paint)" in out
+    assert not read(path).surfs["Paint"].texture_blocks
+
+    # Another object can have the UV map.
+    other = add_mesh("Other")
+    other.data.uv_layers[0].name = "Other"
+    other.data.materials.append(ob.data.materials[0])
+    export(path)
+    assert "not or partly" not in capfd.readouterr().out
+    assert read(path).surfs["Paint"].texture_blocks[0].uvname == "Other"
+
+
 def test_failure_keeps_the_file(path):
     add_mesh()
     export(path)
