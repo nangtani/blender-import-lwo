@@ -204,8 +204,8 @@ class IMPORT_OT_lws(Operator, ImportHelper):
     )
     SCENE_SETTINGS: BoolProperty(
         name="Scene Settings",
-        description="Use the resolution, frame rate, frames and camera of the file "
-        "for the Blender scene",
+        description="Use the resolution, frame rate, frames, camera, background and "
+        "ambient light of the file for the Blender scene",
         default=True,
     )
     ANIMATION: BoolProperty(
@@ -264,6 +264,9 @@ class IMPORT_OT_lws(Operator, ImportHelper):
             )
         if result.expressions:
             messages.append(f"{result.expressions} expressions can't be used")
+        if result.backdrops:
+            names = list_names(result.backdrops)
+            messages.append(f"Left out of the background: {names}")
         if messages:
             for kind in ("objects", "failed", "images"):
                 for name in getattr(result, kind):

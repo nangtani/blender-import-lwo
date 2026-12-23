@@ -89,13 +89,14 @@ Choose File > Import > LightWave Scene (.lws), or drag a file into the 3D View. 
 * Cameras, with their zoom
 * Lights, with their color, and the cone of spot lights
 * Bones, as an armature for each object that has them. They move the mesh with the weights that LightWave has, from weight maps or the distance to the bones
+* The background: a color, a gradient, or images around the scene. The ambient light is separate from it, as in LightWave
 * The animation of all of these: position, rotation, scale, zoom, and the color, brightness and cone of lights. An object is hidden while it is fully dissolved
 
 These options are available, the others are the same as for objects:
 
 * **Content Folder:** the folder to look for the objects and images in, with all of the folders inside it
 * **Animation:** imports the animation. Without it the scene is as it was at the frame that it was saved on
-* **Scene Settings:** uses the resolution, frame rate, frames and camera of the file for the Blender scene
+* **Scene Settings:** uses the resolution, frame rate, frames, camera, background and ambient light of the file for the Blender scene
 
 LightWave stores the paths of the objects from its content folder, or from the computer that the scene was saved on. The addon looks for those paths in the folder of the scene and up to four folders above it. After that it looks for files with the same name in the folder of the project, that is the one that has the `Scenes` folder. Set the Content Folder if the files are somewhere else. An object that isn't found is replaced by an empty, and there is a warning with the names.
 
@@ -106,6 +107,8 @@ Expressions become drivers. If they use a slider (a master channel), there is an
 Items that get to a goal with inverse kinematics (IK) have a key in each frame, and there is no IK in Blender to change that with. LightWave's own method isn't known, so the angles can be different if there is more than one way to reach the goal.
 
 The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
+
+The background doesn't light the scene, unless it uses radiosity. In Cycles the background shows in reflections, as it does in LightWave. EEVEE can't separate those from the ambient light, so it reflects the ambient light. How LightWave blends the colors of a gradient isn't known exactly, so that is approximate.
 
 ## Not supported (yet)
 
