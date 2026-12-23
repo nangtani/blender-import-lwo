@@ -46,15 +46,19 @@
 #     Made edge creation safer.
 # 1.0 First Release
 
+import os
+
 import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy.types import Operator
 from bpy_extras.io_utils import ImportHelper, poll_file_object_drop
 
 from .construct_mesh import build_objects
-from .gen_material import use_node_images, use_stored_paths
+from .construct_scene import build_scene
+from .find_files import FileFinder
 from .lwo_strut.lwoExceptions import lwoUnsupportedFileException
-from .lwo_strut.lwoObject import lwoObject
+from .lwo_strut.lwsScene import lwsScene
+from .read_object import read_object
 
 bl_info = {
     "name": "Import LightWave Objects",
@@ -97,6 +101,14 @@ class _choices:
         self.cancel_search = False
         self.images = {}
         self.recursive = True
+
+
+def list_names(names):
+    """Return the first names as text, a message has no room for all of them."""
+    text = ", ".join(names[:3])
+    if len(names) > 3:
+        text += f" and {len(names) - 3} more"
+    return text
 
 
 class IMPORT_OT_lwo(Operator, ImportHelper):
@@ -142,19 +154,8 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         ch.use_existing_materials = self.USE_EXISTING_MATERIALS
         ch.images = {}
 
-        # LightWave stores the path that an image had on the computer that the file
-        # was saved on, so it's common that some can't be found. The import goes
-        # on without them.
-        cancel_search = ch.cancel_search
-        ch.cancel_search = True
         try:
-            lwo = lwoObject(self.filepath)
-            lwo.read(ch)
-            lwo.resolve_clips()
-            lwo.validate_lwo()
-            use_node_images(lwo, ch.images)
-            # A script can set cancel_search to leave missing images out.
-            missing = [] if cancel_search else use_stored_paths(lwo)
+            lwo, missing = read_object(self.filepath, ch)
             build_objects(lwo, ch)
         except lwoUnsupportedFileException as err:
             self.report({"ERROR"}, str(err))
@@ -162,22 +163,95 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
         except Exception as err:
             self.report({"ERROR"}, f"Import failed: {err}")
             return {"CANCELLED"}
-        finally:
-            ch.cancel_search = cancel_search
 
         if missing:
-            names = ", ".join(missing[:3])
-            if len(missing) > 3:
-                names += f" and {len(missing) - 3} more"
             self.report(
                 {"WARNING"},
-                f"Images not found: {names}. Use File > External Data > "
+                f"Images not found: {list_names(missing)}. Use File > External Data > "
                 "Find Missing Files to look for them in another folder",
             )
         return {"FINISHED"}
 
     def menu_func(self, context):  # gui: no cover
         self.layout.operator(IMPORT_OT_lwo.bl_idname, text="LightWave Object (.lwo)")
+
+
+class IMPORT_OT_lws(Operator, ImportHelper):
+    """Import LWS Operator"""
+
+    bl_idname = "import_scene.lws"
+    bl_label = "Import LWS"
+    bl_description = (
+        "Import a LightWave Scene file, as it is at the frame that it was saved on"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+    filter_glob: StringProperty(default="*.lws", options={"HIDDEN"})
+
+    CONTENT_FOLDER: StringProperty(
+        name="Content Folder",
+        description="Folder to look for the objects and images in, with all of the "
+        "folders inside it. If this is empty, the folders around the scene are used",
+        subtype="DIR_PATH",
+    )
+    SCENE_SETTINGS: BoolProperty(
+        name="Scene Settings",
+        description="Use the resolution, frame rate, frames and camera of the file "
+        "for the Blender scene",
+        default=True,
+    )
+    ADD_SUBD_MOD: BoolProperty(
+        name="Apply SubD Modifier",
+        description="Apply the Subdivision Surface modifier to layers with Subpatches",
+        default=True,
+    )
+    USE_EXISTING_MATERIALS: BoolProperty(
+        name="Use Existing Materials",
+        description="Use existing materials if a material by that name already exists",
+        default=False,
+    )
+
+    def invoke(self, context, event):  # gui: no cover
+        return self.invoke_popup(context, confirm_text="Import LWS")
+
+    def execute(self, context):
+        # A copy, as the settings for LWO files are kept.
+        ch = _choices(self.ADD_SUBD_MOD, True, False, self.USE_EXISTING_MATERIALS)
+        folder = bpy.path.abspath(self.CONTENT_FOLDER)
+        if folder and not os.path.isdir(folder):
+            self.report({"ERROR"}, f"Content folder not found: {folder}")
+            return {"CANCELLED"}
+
+        try:
+            lws = lwsScene(self.filepath)
+            lws.read()
+            finder = FileFinder(self.filepath, folder)
+            result = build_scene(context, lws, ch, finder, self.SCENE_SETTINGS)
+        except lwoUnsupportedFileException as err:
+            self.report({"ERROR"}, str(err))
+            return {"CANCELLED"}
+        except Exception as err:
+            self.report({"ERROR"}, f"Import failed: {err}")
+            return {"CANCELLED"}
+
+        messages = []
+        if result.objects:
+            names = list_names(result.objects)
+            messages.append(f"Objects not found: {names}. Set the Content Folder")
+        if result.failed:
+            messages.append(f"Objects not imported: {list_names(result.failed)}")
+        if result.images:
+            messages.append(f"Images not found: {list_names(result.images)}")
+        if result.bones:
+            messages.append(f"{result.bones} bones and what they move are left out")
+        if messages:
+            for kind in ("objects", "failed", "images"):
+                for name in getattr(result, kind):
+                    print(f"WARNING: {kind}: {name}")
+            self.report({"WARNING"}, ". ".join(messages))
+        return {"FINISHED"}
+
+    def menu_func(self, context):  # gui: no cover
+        self.layout.operator(IMPORT_OT_lws.bl_idname, text="LightWave Scene (.lws)")
 
 
 class IO_FH_lwo(bpy.types.FileHandler):
@@ -193,9 +267,24 @@ class IO_FH_lwo(bpy.types.FileHandler):
         return poll_file_object_drop(context)
 
 
+class IO_FH_lws(bpy.types.FileHandler):
+    """Import a scene that is dropped into Blender."""
+
+    bl_idname = "IO_FH_lws"
+    bl_label = "LightWave Scene"
+    bl_import_operator = IMPORT_OT_lws.bl_idname
+    bl_file_extensions = ".lws"
+
+    @classmethod
+    def poll_drop(cls, context):
+        return poll_file_object_drop(context)
+
+
 classes = (
     IMPORT_OT_lwo,
+    IMPORT_OT_lws,
     IO_FH_lwo,
+    IO_FH_lws,
 )
 
 
@@ -205,6 +294,7 @@ def register():
         bpy.utils.register_class(cls)
 
     bpy.types.TOPBAR_MT_file_import.append(IMPORT_OT_lwo.menu_func)
+    bpy.types.TOPBAR_MT_file_import.append(IMPORT_OT_lws.menu_func)
 
     ch = _choices()
     bpy.types.Scene.ch = ch
@@ -216,6 +306,7 @@ def unregister():  # pragma: no cover
         bpy.utils.unregister_class(cls)
 
     bpy.types.TOPBAR_MT_file_import.remove(IMPORT_OT_lwo.menu_func)
+    bpy.types.TOPBAR_MT_file_import.remove(IMPORT_OT_lws.menu_func)
 
     del bpy.types.Scene.ch
 

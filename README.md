@@ -5,7 +5,7 @@
 
 This is a [LightWave](https://www.lightwave3d.com/) importer addon for [Blender](https://www.blender.org/).
 
-It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. All three versions of the format are supported:
+It reads a LightWave object file, LWO, and converts it into a mesh with materials inside Blender. It also imports [scenes](#scenes), LWS, as a still. All three versions of the object format are supported:
 
 | Format | LightWave version |
 | --- | --- |
@@ -68,9 +68,27 @@ LWO3 files import in the same way as the older formats. The difference is in the
 
 LWO2 files can have nodes as well. Images that are connected to the color or the normal of the surface are used.
 
+## Scenes
+
+Choose File > Import > LightWave Scene (.lws), or drag a file into the 3D View. The scene is imported as it is at the frame that it was saved on, into a new collection:
+
+* Objects, from their LWO files. Objects that are used more than once share their mesh
+* Nulls, parents, pivots and targets
+* Cameras, with their zoom
+* Lights, with their color, and the cone of spot lights
+
+These options are available, the other two are the same as for objects:
+
+* **Content Folder:** the folder to look for the objects and images in, with all of the folders inside it
+* **Scene Settings:** uses the resolution, frame rate, frames and camera of the file for the Blender scene
+
+LightWave stores the paths of the objects from its content folder, or from the computer that the scene was saved on. The addon looks for those paths in the folder of the scene and up to four folders above it. After that it looks for files with the same name in the folder of the project, that is the one that has the `Scenes` folder. Set the Content Folder if the files are somewhere else. An object that isn't found is replaced by an empty, and there is a warning with the names.
+
+The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
+
 ## Not supported (yet)
 
-* LightWave Scene files, LWS
+* The movement in scenes, bones and IK, the background, fog, and surfaces or displacement that are set in the scene
 * Transparency and bump maps, and the glossiness, reflection and other values of the older materials. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
