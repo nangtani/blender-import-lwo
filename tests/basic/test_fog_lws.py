@@ -100,6 +100,8 @@ def test_transparent(look):
     """There is no fog on what can't be seen."""
     clear = b"TRAN" + struct.pack(">Hfh", 6, 1.0, 0)
     assert (0, 1, 0) == look("BackdropColor 0 1 0", fog(4), surface=clear)
+    clear += b"REFL" + struct.pack(">Hfh", 6, 0.5, 0)
+    assert (0, 1, 0) == look("BackdropColor 0 1 0", fog(4), surface=clear)
     half = b"TRAN" + struct.pack(">Hfh", 6, 0.5, 0)
     assert (0.5, 0.5, 0) == look(
         "BackdropColor 0 1 0", fog(4, "1 0 0"), surface=half, samples=256

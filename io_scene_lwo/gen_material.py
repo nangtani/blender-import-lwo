@@ -137,6 +137,7 @@ SURFACE_CHANNELS: dict[str, tuple[str | None, bool]] = {
     "TRAN": (None, False),
     "BUMP": (None, False),
     "DIFF": (None, False),
+    "REFL": (None, False),
 }
 
 # The attributes of a surface with the values of these channels. They are None if
@@ -147,7 +148,11 @@ SURFACE_VALUES = {
     "GLOS": "glos",
     "TRAN": "tran",
     "DIFF": "diff",
+    "REFL": "refl",
 }
+
+# The reflection options of a surface that use an image around the scene
+SPHERICAL_MAPS = (2, 3)
 
 # How high the bumps of an image are, as a part of its size on the object. That
 # isn't known for LightWave, this is what looks right.
@@ -174,6 +179,7 @@ SURFACE_INPUTS = {
     "Transparency": "TRAN",
     "Bump": "BUMP",
     "Diffuse": "DIFF",
+    "Reflection": "REFL",
 }
 
 # The noise nodes: the names of their settings for the contrast between the small
@@ -519,6 +525,33 @@ def use_old_glossiness(lwo):
         if any(block.name == b"GLOS" for block in surf.raw):
             exponent = max(surf.glos * 256.0, 1.0)
             surf.glos = (math.log2(exponent) - 2.0) / 10.0
+
+
+def add_reflection_clips(lwo):
+    """Give the reflection images of LWOB files a clip, so that they are found."""
+    for surf in lwo.surfs.values():
+        if isinstance(surf.rimg, str):
+            path, surf.rimg = surf.rimg, None
+            if path and path != "(none)":
+                surf.rimg = id(surf)
+                lwo.clips[surf.rimg] = path
+
+
+def use_reflection_images(lwo, images):
+    """Set rimg to the path of the reflection image of each surface, or to None.
+
+    Return the names of those that aren't found. images has the path of each clip.
+    """
+    names = set()
+    for surf in lwo.surfs.values():
+        clip, surf.rimg = surf.rimg, None
+        used = surf.refl or surf.textures.get("REFL")
+        if not clip or not used or surf.rfop not in SPHERICAL_MAPS:
+            continue
+        surf.rimg = images.get(clip)
+        if surf.rimg is None and lwo.clips.get(clip):
+            names.add(os.path.basename(lwo.clips[clip].replace("\\", "/")))
+    return names
 
 
 def use_stored_paths(lwo):
@@ -1032,7 +1065,53 @@ def add_surface_images(tree, surf, shader, has_pivot):
     bump_rows, bumps = add_bumps(tree, surf, shader, has_pivot)
     rows += reversed(bump_rows)
     rows += reversed(add_diffuse(tree, surf, shader, has_pivot))
+    rows += reversed(add_reflection(tree, surf, shader, has_pivot))
     return rows, bumps
+
+
+def add_reflection(tree, surf, shader, has_pivot):
+    """Add the reflection of a surface to its shader.
+
+    In LightWave it is the same from every side, isn't colored by the surface and
+    comes on top of the diffuse part. That is why it isn't an input of the shader.
+    An image that is around the scene is reflected instead of the other objects.
+    """
+    if not surf.refl and not get_layers(surf, "REFL"):
+        return []
+    image = load_image(surf.rimg) if surf.rimg else None
+    if image and image.size[0]:
+        around = tree.nodes.new("ShaderNodeTexCoord")
+        texture = tree.nodes.new("ShaderNodeTexEnvironment")
+        texture.image = image
+        reflection = tree.nodes.new("ShaderNodeEmission")
+        tree.links.new(around.outputs["Reflection"], texture.inputs["Vector"])
+        tree.links.new(texture.outputs["Color"], reflection.inputs["Color"])
+        socket = reflection.inputs["Strength"]
+        row = [around, texture, reflection]
+    else:
+        reflection = tree.nodes.new("ShaderNodeBsdfAnisotropic")
+        reflection.inputs["Roughness"].default_value = min(surf.rblr or 0.0, 1.0)
+        normal = shader.inputs["Normal"]
+        if normal.is_linked:
+            tree.links.new(normal.links[0].from_socket, reflection.inputs["Normal"])
+        socket = reflection.inputs["Color"]
+        row = [reflection]
+    value = min(max(surf.refl or 0.0, 0.0), 1.0)
+    if socket.type == "VALUE":
+        socket.default_value = value
+    else:
+        socket.default_value = (value, value, value, 1.0)
+    rows = add_channel_images(tree, surf, "REFL", socket, False, has_pivot, value)
+
+    (link,) = shader.outputs[0].links
+    output, surface = link.to_node, link.to_socket
+    both = tree.nodes.new("ShaderNodeAddShader")
+    both.location = output.location
+    output.location.x += NODE_WIDTH
+    tree.links.new(shader.outputs[0], both.inputs[0])
+    tree.links.new(reflection.outputs[0], both.inputs[1])
+    tree.links.new(both.outputs[0], surface)
+    return [*rows, row]
 
 
 def add_diffuse(tree, surf, shader, has_pivot):

@@ -1,7 +1,9 @@
 """Check the nodes that are made for procedural textures."""
 
 import importlib
+import os
 import struct
+from types import SimpleNamespace
 
 import bpy
 import pytest
@@ -159,6 +161,50 @@ def test_wood(old):
     assert tuple(scale.inputs[1].default_value) == pytest.approx((0.3, 0.5, 0.0))
     (noise,) = [n for n in tree.nodes if n.type == "TEX_NOISE"]
     assert noise.inputs["Detail"].default_value == 3.0
+
+
+def reflection(tree, shader):
+    (link,) = shader.outputs[0].links
+    both = link.to_node
+    assert both.type == "ADD_SHADER"
+    (out,) = both.outputs[0].links
+    assert out.to_node.type == "OUTPUT_MATERIAL"
+    return source(both.inputs[1])
+
+
+def test_reflection():
+    tree, shader = make(refl=0.25, rblr=0.1)
+    glossy = reflection(tree, shader)
+    assert tuple(glossy.inputs["Color"].default_value)[:3] == (0.25, 0.25, 0.25)
+    assert glossy.inputs["Roughness"].default_value == pytest.approx(0.1)
+
+
+def test_no_reflection():
+    tree, _ = make(refl=0.0)
+    assert not [n for n in tree.nodes if n.type == "ADD_SHADER"]
+
+
+def test_reflection_with_a_pattern_and_an_image():
+    texture = procedural("REFL", "Fractal Noise", NOISE, (0.5,))
+    image = os.path.abspath("tests/assimp/src/LWO/LWO2/boxuv.png")
+    tree, shader = make(texture, refl=0.0, rimg=image, rfop=2)
+    light = reflection(tree, shader)
+    assert light.type == "EMISSION"
+    assert source(light.inputs["Color"]).type == "TEX_ENVIRONMENT"
+    assert colors(source(light.inputs["Strength"]))[1] == (0.5, 0.5, 0.5)
+
+
+@pytest.mark.parametrize("option", [1, 2, 3])
+def test_images_of_reflections(option):
+    module = addon_module("gen_material")
+    surf = addon_module("lwo_strut.lwoBase")._obj_surf()
+    surf.refl, surf.rimg, surf.rfop = 0.5, "Images\\Chrome.tga", option
+    lwo = SimpleNamespace(surfs={"a": surf}, clips={})
+    module.add_reflection_clips(lwo)
+    assert list(lwo.clips.values()) == ["Images\\Chrome.tga"]
+    names = module.use_reflection_images(lwo, {surf.rimg: None})
+    assert names == (set() if option == 1 else {"Chrome.tga"})
+    assert surf.rimg is None
 
 
 def test_too_little_data():

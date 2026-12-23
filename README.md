@@ -123,7 +123,8 @@ Fog is part of the materials of the objects, as Blender's own fog can't fade int
 ## Not supported (yet)
 
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
-* The reflection, translucency and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
+* The translucency, refraction and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
+* Reflections of only the background: in Blender the other objects are reflected too, unless the surface has a reflection image
 * Procedural textures other than Fractal Noise, Turbulence, Crumple, Crust, Wood, Grid and Value, and most gradients. The import prints which ones it left out. The noises have their size and colors from LightWave, but the pattern itself is that of Blender
 
 ## LWO parser
