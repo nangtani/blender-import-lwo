@@ -27,6 +27,7 @@ from mathutils import Euler, Matrix, Vector
 
 from .construct_animation import animate_hidden, animate_item, animate_setting
 from .construct_bones import build_rigs
+from .construct_dissolve import add_dissolves
 from .construct_driver import _animator
 from .construct_fog import add_fog
 from .construct_follow import FOLLOWER, add_followers, solve_followers
@@ -537,6 +538,7 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
         for name in missing:
             if name not in result.images:
                 result.images.append(name)
+    add_dissolves(animator, built, materials, use_animation)
     if use_animation:
         scene = context.scene
         before = scene.frame_current

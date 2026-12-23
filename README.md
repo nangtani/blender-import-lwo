@@ -118,11 +118,13 @@ The brightness of the lights is approximate. Lights in LightWave can get weaker 
 
 The background doesn't light the scene, unless it uses radiosity. In Cycles the background shows in reflections, as it does in LightWave. EEVEE can't separate those from the ambient light, so it reflects the ambient light. How LightWave blends the colors of a gradient isn't known exactly, so that is approximate.
 
+Objects that are partly dissolved have a custom property called Dissolve, that their materials use. Change it to fade an object in or out.
+
 Fog is part of the materials of the objects, as Blender's own fog can't fade into a background like LightWave's does. It is only on what the camera sees directly, not in reflections. The nonlinear types of fog are linear, with a warning.
 
 ## Not supported (yet)
 
-* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
+* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The reflection, translucency and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures other than Fractal Noise, Turbulence, Crumple, Crust, Wood, Grid and Value, and most gradients. The import prints which ones it left out. The noises have their size and colors from LightWave, but the pattern itself is that of Blender
 
