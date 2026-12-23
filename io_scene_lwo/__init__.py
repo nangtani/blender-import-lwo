@@ -119,6 +119,8 @@ class IMPORT_OT_lwo(Operator, ImportHelper):
     bl_description = "Import a LightWave Object file"
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default="*.lwo;*.lwo2", options={"HIDDEN"})
+    # ImportHelper.invoke_popup needs this, it fails on a dropped file without it.
+    files = ()
 
     CONTENT_FOLDER: StringProperty(
         name="Content Folder",
@@ -195,6 +197,8 @@ class IMPORT_OT_lws(Operator, ImportHelper):
     bl_description = "Import a LightWave Scene file, with its animation"
     bl_options = {"REGISTER", "UNDO"}
     filter_glob: StringProperty(default="*.lws", options={"HIDDEN"})
+    # ImportHelper.invoke_popup needs this, it fails on a dropped file without it.
+    files = ()
 
     CONTENT_FOLDER: StringProperty(
         name="Content Folder",
