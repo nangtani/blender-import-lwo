@@ -104,6 +104,8 @@ The animation has the same keys as in LightWave, with handles that give the same
 
 Expressions become drivers. If they use a slider (a master channel), there is an empty called Sliders with a custom property for each of them. Move these to move the parts that depend on them, for example to turn the nacelles of a ship. If an expression uses something that isn't imported, such as a surface, the keys are used and there is a warning.
 
+Items that follow another one with the Follower plugin have drivers as well, so they still follow it if you move that one. If the follower has a delay, or its leader is moved by IK, it has a key in each frame. The random part of the delay is left out, and so are followers with a path delay.
+
 Items that get to a goal with inverse kinematics (IK) have a key in each frame, and there is no IK in Blender to change that with. LightWave's own method isn't known, so the angles can be different if there is more than one way to reach the goal.
 
 The brightness of the lights is approximate. Lights in LightWave can get weaker with the distance in other ways than they do in Blender, so they only match at one distance.
@@ -112,7 +114,7 @@ The background doesn't light the scene, unless it uses radiosity. In Cycles the 
 
 ## Not supported (yet)
 
-* Movement by plugins, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, the background, fog, and surfaces or displacement that are set in the scene
+* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * Reflection maps, and the transparency, glossiness, reflection and other values of the older materials that have no image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 

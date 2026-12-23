@@ -28,6 +28,7 @@ from mathutils import Euler, Matrix, Vector
 from .construct_animation import animate_hidden, animate_item, animate_setting
 from .construct_bones import build_rigs
 from .construct_driver import _animator
+from .construct_follow import FOLLOWER, add_followers, solve_followers
 from .construct_ik import get_parent, rotation, solve, swap
 from .construct_mesh import build_layers
 from .construct_world import build_world
@@ -456,8 +457,10 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
     ]
     try:
         objects = _objects(lws, ch, finder, result)
+        followers, failed = add_followers(lws)
         solved = solve(lws, frame, use_animation)
         animator = _animator(lws, frame, solved, collection)
+        solve_followers(followers, animator, use_animation)
         built = add_items(lws, objects, collection, animator)
         rigs = build_rigs(lws, built, collection)
     finally:
@@ -465,7 +468,12 @@ def build_scene(context, lws, ch, finder, use_settings=True, use_animation=True)
 
     animator.built, animator.rigs = built, rigs
     result.plugins = sum(
-        any("ItemMotionHandler" == p.type and p.enabled for p in x.plugins)
+        any(
+            "ItemMotionHandler" == p.type
+            and p.enabled
+            and (FOLLOWER != p.name or p in failed)
+            for p in x.plugins
+        )
         for x in lws.items
     )
     # The bones that something can be parented to, or can look at
