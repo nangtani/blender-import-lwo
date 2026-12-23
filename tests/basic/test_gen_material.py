@@ -148,7 +148,7 @@ def test_layers():
         make_texture(ordinal=b"\x90", opac=0.25, opactype=7),
         make_texture(ordinal=b"\x80", nega=1),
         make_texture(enab=0),
-        make_texture(channel="TRAN"),
+        make_texture(channel="REFL"),
         make_texture(type="PROC"),
     )
     assert len(images_of(material)) == 2

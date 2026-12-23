@@ -535,6 +535,7 @@ def surface_shader(**textures):
     base = addon_module("lwo_strut.lwoBase")
     surf = base._obj_surf()
     surf.diff, surf.spec, surf.lumi, surf.glos = 0.75, 0.25, 0.5, 0.125
+    surf.tran = 0.125
     for channel, options in textures.items():
         texture = base._surf_texture()
         texture.channel, texture.image = channel, SOURCE
@@ -581,6 +582,18 @@ def test_values_without_an_image_keep_the_defaults():
     assert shader.inputs["Emission Strength"].default_value == 0.0
     assert source(shader.inputs["Base Color"]).type == "TEX_IMAGE"
     assert not shader.inputs["Normal"].is_linked
+    assert shader.inputs["Alpha"].default_value == 1.0
+
+
+def test_images_on_transparency():
+    shader, _ = surface_shader(TRAN={"opac": 0.5, "nega": 1})
+    alpha = source(shader.inputs["Alpha"])
+    assert alpha.operation == "SUBTRACT"
+    assert alpha.inputs[0].default_value == 1.0
+    mix = source(alpha.inputs[1])
+    assert mix_values(mix) == (0.5, 0.125)
+    above = [i for i in mix.inputs if i.type == "RGBA"][1]
+    assert source(above).type == "INVERT"
 
 
 def test_light_has_the_color_without_the_diffuse_value():
@@ -637,6 +650,7 @@ def test_values_in_nodes(folder):
         w.link("D", "Out", "Surface", "Glossiness"),
         w.link("A", "Color", "Surface", "Specular"),
         w.link("A", "Luma", "Surface", "Luminosity"),
+        w.link("A", "Alpha", "Surface", "Transparency"),
         w.link("B", "Bump", "Surface", "Bump"),
         w.link("C", "Normal", "Surface", "Normal"),
     ]
@@ -648,6 +662,8 @@ def test_values_in_nodes(folder):
     assert source(invert.inputs["Color"]).image.name == "shared.png"
     assert source(shader.inputs["Specular IOR Level"]).type == "TEX_IMAGE"
     assert source(shader.inputs["Emission Strength"]).type == "RGBTOBW"
+    alpha = source(shader.inputs["Alpha"])
+    assert alpha.inputs[1].links[0].from_socket.name == "Alpha"
     bump = source(shader.inputs["Normal"])
     assert source(bump.inputs["Height"]).image.name == "glow.png"
     assert source(bump.inputs["Normal"]).type == "NORMAL_MAP"

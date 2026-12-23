@@ -55,6 +55,7 @@ Images on other channels of the older materials are used as well. The Principled
 * Glossiness: Roughness, for a highlight of about the same size
 * Luminosity: Emission Strength, with the color of the surface
 * Diffuse: the color is multiplied by it
+* Transparency: Alpha, without refraction
 
 On a surface without an image for one of these, that value isn't used. An image with the opacity type Alpha cuts out the image just below it.
 
@@ -77,7 +78,7 @@ LWO3 files import in the same way as the older formats. The difference is in the
 * A normal map that is connected to the material, or to the surface, is used with its strength
 * For any other type of material only the color and the normal map are used
 
-LWO2 files can have nodes as well. Images that are connected to the color, normal, bump, specular, glossiness, luminosity or diffuse value of the surface are used, also with an Invert node in between, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well. The color is multiplied by an image or a Turbulence node on the diffuse value. Blender makes another noise pattern than LightWave, only the size and the colors are the same.
+LWO2 files can have nodes as well. Images that are connected to the color, normal, bump, specular, glossiness, luminosity, transparency or diffuse value of the surface are used, also with an Invert node in between, and so are the images and plain colors in a Color Layer node. An image that gets its colors from a Gradient node, and is mixed with a color by a Mixer node, is used as well. The color is multiplied by an image or a Turbulence node on the diffuse value. Blender makes another noise pattern than LightWave, only the size and the colors are the same.
 
 ## Scenes
 
@@ -114,7 +115,7 @@ The background doesn't light the scene, unless it uses radiosity. In Cycles the 
 ## Not supported (yet)
 
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, morphs and partly dissolved objects in scenes, fog, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
-* Transparency and reflection maps, and the glossiness, reflection and other values of the older materials that have no image. The parser reads these, but they aren't used in the Blender material
+* Reflection maps, and the transparency, glossiness, reflection and other values of the older materials that have no image. The parser reads these, but they aren't used in the Blender material
 * Procedural textures and gradients
 
 ## LWO parser
