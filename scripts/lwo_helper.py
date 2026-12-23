@@ -22,13 +22,16 @@ class ImportFile:
         self.kwargs = kwargs
 
         self.lw_args = ()
-        self.lw_kwargs = {}
+        # The reference blends are from before NGons were kept. The tests in
+        # test_construct_mesh.py check those.
+        self.lw_kwargs = {"TRIANGULATE_NGONS": True}
 
         self.kwlist = [
             "ADD_SUBD_MOD",
             "LOAD_HIDDEN",
             "SKEL_TO_ARM",
             "USE_EXISTING_MATERIALS",
+            "TRIANGULATE_NGONS",
         ]
         for k in self.kwlist:
             if k in self.kwargs.keys():

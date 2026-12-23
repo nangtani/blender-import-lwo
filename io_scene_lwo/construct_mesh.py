@@ -27,6 +27,9 @@ from .construct_stars import add_attribute, add_modifier, find_stars
 from .gen_material import POSITION, get_existing, is_projected, lwo2cycles, scale_bumps
 from .lwo_strut.lwoBase import _obj_surf
 
+# The largest angle between triangles that are joined, for polygons with holes.
+MAX_BEND = math.radians(0.1)
+
 
 def create_mappack(data, map_name, map_type):
     """Match the map data to faces."""
@@ -284,6 +287,24 @@ def remove_doubles(bm, groups):
     return len(doubles)
 
 
+def cut_holes(bm, faces):
+    """Cut NGONs with holes into a few polygons without.
+
+    LightWave connects the edge of a hole to the outside, so the polygon uses some
+    points twice. Blender's polygons can't do that. These are triangulated, and then
+    the triangles are joined again until the next one would close around a hole.
+    """
+    keyholes = [face for face in faces if len(set(face.verts)) < len(face.verts)]
+    for edge in bmesh.ops.triangulate(bm, faces=keyholes)["edges"]:
+        if not edge.is_valid or len(edge.link_faces) != 2:
+            continue
+        a, b = edge.link_faces
+        if len(set(a.verts) & set(b.verts)) == 2 and (
+            a.normal.angle(b.normal, 0.0) < MAX_BEND
+        ):
+            bmesh.utils.face_join((a, b)).normal_update()
+
+
 def apply_vertex_normals(me, vnorms):
     """Set custom normals from a map of vertex index to normal."""
     # Modo mirrors the normals it exports, but not the points: Z in the file, Y
@@ -359,13 +380,6 @@ def build_layers(lwo, ch, moved=False):
         # me.validate()
         if position_surfs & get_surf_names(lwo, layer_data):
             add_positions(me, layer_data.pivot)
-
-        # https://developer.blender.org/T75884
-        check_ngons = True
-        #         for i, pol in enumerate(layer_data.pols):
-        #             if 1 == len(layer_data.pols[i]):
-        #                 raise Exception(i, layer_data.pols[i])
-        #                 check_ngons = False
 
         ob = bpy.data.objects.new(layer_data.name, me)
 
@@ -491,32 +505,27 @@ def build_layers(lwo, ch, moved=False):
 
         add_subd = layer_data.has_subds and ch.add_subd_mod
 
-        # Now triangulate the NGons.
-        # if not 0 == len(ngons):
-        # if True:
-        if check_ngons:
-            bm = bmesh.new()
-            bm.from_mesh(me)
-            if hasattr(bm.faces, "ensure_lookup_table"):
-                bm.faces.ensure_lookup_table()
-            doubles = remove_doubles(bm, find_same_place(me))
-            print(f"{doubles} doubled polygons")
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        doubles = remove_doubles(bm, find_same_place(me))
+        print(f"{doubles} doubled polygons")
 
-            faces = []
-            for face in bm.faces:
-                if len(face.verts) > 4:  # review this number
-                    faces.append(face)
-            print(f"{len(faces)} NGONs")
-            bmesh.ops.triangulate(bm, faces=faces)
+        ngons = [face for face in bm.faces if len(face.verts) > 4]
+        print(f"{len(ngons)} NGONs")
+        if ch.triangulate_ngons:
+            bmesh.ops.triangulate(bm, faces=ngons)
+        else:
+            cut_holes(bm, ngons)
 
-            # The edges aren't as sharp once they are subdivided, the Edge Split
-            # modifier takes care of those.
-            if angles and not add_subd:
-                mark_sharp_edges(bm, angles)
+        # The edges aren't as sharp once they are subdivided, the Edge Split
+        # modifier takes care of those.
+        if angles and not add_subd:
+            mark_sharp_edges(bm, angles)
 
-            # Finish up, write the bmesh back to the mesh
-            bm.to_mesh(me)
-            bm.free()
+        # Finish up, write the bmesh back to the mesh
+        bm.to_mesh(me)
+        bm.free()
 
         # We may have some invalid mesh data, See: [#27916]
         # Keep this after everything that changes the geometry.

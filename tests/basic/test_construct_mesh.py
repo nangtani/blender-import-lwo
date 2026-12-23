@@ -70,12 +70,12 @@ def write_lwo(
     path.write_bytes(chunk(b"FORM", b"LWO2" + body))
 
 
-def import_mesh(path):
+def import_mesh(path, **options):
     delete_everything()
     ch = bpy.types.Scene.ch
     ch.cancel_search = True
     try:
-        bpy.ops.import_scene.lwo(filepath=str(path))
+        bpy.ops.import_scene.lwo(filepath=str(path), **options)
     finally:
         ch.cancel_search = False
     (mesh,) = bpy.data.meshes
@@ -329,3 +329,49 @@ def test_doubled_polygon_with_a_hole(tmp_path):
     write_lwo(path, points * 2, [front, back])
     mesh = import_mesh(path)
     assert sum(polygon.area for polygon in mesh.polygons) == pytest.approx(8)
+
+
+HEXAGON = [(0, 0, 0), (2, 0, 0), (3, 1, 0), (2, 2, 0), (0, 2, 0), (-1, 1, 0)]
+
+
+@pytest.mark.parametrize("triangulate, sizes", [(False, [6]), (True, [3] * 4)])
+def test_ngon(tmp_path, triangulate, sizes):
+    path = tmp_path / "hexagon.lwo"
+    write_lwo(path, HEXAGON, [range(6)], uvs=[(i, i / 8, 0) for i in range(6)])
+    mesh = import_mesh(path, TRIANGULATE_NGONS=triangulate)
+    assert [len(polygon.vertices) for polygon in mesh.polygons] == sizes
+    for loop in mesh.loops:
+        uv = mesh.uv_layers["UV"].data[loop.index].uv
+        assert tuple(uv) == (loop.vertex_index / 8, 0)
+
+
+def test_ngon_with_holes(tmp_path):
+    """The parts have no hole, and no more edges than are needed."""
+    points = [(0, 0, 0), (7, 0, 0), (7, 3, 0), (0, 3, 0)]
+    for x in (1, 4):
+        points += [(x, 1, 0), (x, 2, 0), (x + 2, 2, 0), (x + 2, 1, 0)]
+    keyhole = (0, 4, 5, 6, 7, 4, 0, 1, 8, 9, 10, 11, 8, 1, 2, 3)
+    path = tmp_path / "holes.lwo"
+    write_lwo(path, points, [keyhole], uvs=[(i, i / 16, 0) for i in range(12)])
+    mesh = import_mesh(path)
+
+    assert sum(polygon.area for polygon in mesh.polygons) == pytest.approx(17)
+    # Two holes need at least 3 parts, 14 triangles would fill it.
+    assert 3 <= len(mesh.polygons) <= 5
+    for polygon in mesh.polygons:
+        assert len(set(polygon.vertices)) == len(polygon.vertices)
+        assert polygon.normal.z == pytest.approx(mesh.polygons[0].normal.z)
+    for loop in mesh.loops:
+        uv = mesh.uv_layers["UV"].data[loop.index].uv
+        assert tuple(uv) == (loop.vertex_index / 16, 0)
+
+
+def test_bent_ngon_with_a_hole_keeps_its_shape(tmp_path):
+    points = [(0, 0, 0), (3, 0, 0), (3, 3, 2), (0, 3, 0)]
+    points += [(1, 1, 0), (1, 2, 0), (2, 2, 0), (2, 1, 0)]
+    path = tmp_path / "bent.lwo"
+    write_lwo(path, points, [(0, 1, 2, 3, 0, 4, 5, 6, 7, 4)])
+    whole = import_mesh(path, TRIANGULATE_NGONS=True)
+    area = sum(polygon.area for polygon in whole.polygons)
+    mesh = import_mesh(path)
+    assert sum(polygon.area for polygon in mesh.polygons) == pytest.approx(area)
