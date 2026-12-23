@@ -345,7 +345,7 @@ def place_nodes(tree):
                 visit(link.from_node, column + 1)
 
     for node in tree.nodes:
-        if "OUTPUT_WORLD" == node.type:
+        if node.type in ("OUTPUT_WORLD", "GROUP_OUTPUT"):
             visit(node, 0)
     rows: dict[int, int] = {}
     for node in tree.nodes:

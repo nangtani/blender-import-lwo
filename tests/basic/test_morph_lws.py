@@ -19,8 +19,11 @@ def text(name):
     return data + b"\0" * (len(data) % 2)
 
 
-def write_object(path, points=POINTS, pivot=(0, 0, 0), **morphs):
-    """Write an object with a triangle. A morph has how far it moves the last point."""
+def write_object(path, points=POINTS, pivot=(0, 0, 0), surface=b"", **morphs):
+    """Write an object with a triangle. A morph has how far it moves the last point.
+
+    surface has the subchunks of the surface.
+    """
     data = chunk(b"TAGS", text("Default"))
     data += chunk(b"LAYR", struct.pack(">HHfff", 0, 0, *pivot) + text(""))
     data += chunk(b"PNTS", b"".join(struct.pack(">fff", *x) for x in points))
@@ -29,6 +32,9 @@ def write_object(path, points=POINTS, pivot=(0, 0, 0), **morphs):
         values = struct.pack(">Hfff", 2, *move)
         data += chunk(b"VMAP", b"MORF" + struct.pack(">H", 3) + name + values)
     data += chunk(b"POLS", b"FACE" + struct.pack(">HHHH", 3, 0, 1, 2))
+    if surface:
+        data += chunk(b"PTAG", b"SURF" + struct.pack(">HH", 0, 0))
+        data += chunk(b"SURF", text("Default") + text("") + surface)
     path.write_bytes(chunk(b"FORM", b"LWO2" + data))
 
 
