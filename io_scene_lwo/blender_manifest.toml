@@ -6,7 +6,7 @@ id = "blender_import_lwo"
 version = "1.5.0"
 
 name = "Import LightWave Objects"
-tagline = "Imports a LWO file including any UV, Morph and Color maps"
+tagline = "Import and export LightWave objects and scenes"
 maintainer = "Dave Keeshan <dave.keeshan@daxzio.com>"
 # Supported types: "add-on", "theme"
 type = "add-on"
@@ -60,7 +60,7 @@ copyright = [
 # # For longer explanations use the documentation or detail page.
 #
 [permissions]
-files = "Read and write LWO files, and read the images they use"
+files = "Read and write LWO and LWS files, and read their images"
 
 # # Optional: advanced build settings.
 # # https://docs.blender.org/manual/en/dev/advanced/extensions/command_line_arguments.html#command-line-args-extension-build
