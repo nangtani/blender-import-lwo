@@ -66,9 +66,8 @@ bl_info = {
     "author": "Dave Keeshan, Ken Nign (Ken9) and Gert De Roost",
     "version": (1, 5, 0),
     "blender": (4, 2, 0),
-    "location": "File > Import > LightWave Object (.lwo)",
-    "description": "Imports a LWO file including any UV, Morph and Color maps. "
-    "Can convert Skelegons to an Armature.",
+    "location": "File > Import, and File > Export",
+    "description": "Import and export LightWave objects (.lwo) and scenes (.lws)",
     "warning": "",
     #     "Scripts/Import-Export/LightWave_Object",
     "category": "Import-Export",

@@ -139,7 +139,7 @@ Fog is part of the materials of the objects, as Blender's own fog can't fade int
 
 ## Export
 
-Select the objects, and choose File > Export > LightWave Object (.lwo). This makes one LWO2 file, for LightWave 6 and later. LightWave itself hasn't been used to test it yet, only this importer, so please report anything that looks wrong there.
+Select the objects, and choose File > Export > LightWave Object (.lwo). This makes one LWO2 file, for LightWave 6 and later. The export of objects and scenes is experimental: LightWave itself hasn't been used to test it yet, only this importer. Please report anything that looks wrong there.
 
 These options are available:
 
@@ -177,8 +177,7 @@ What is exported:
 ## Not supported (yet)
 
 * Export of armatures, materials that change, switching between cameras, and LWO3 files. An object that is deformed by an armature has the shape of the current frame
-
-* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, partly dissolved objects in scenes, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
+* Movement by plugins other than Follower, joint compensation and muscle flexing of bones, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The translucency, refraction and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
 * Reflections of only the background: in Blender the other objects are reflected too, unless the surface has a reflection image
 * Procedural textures other than Fractal Noise, Turbulence, Crumple, Crust, Wood, Grid and Value, and most gradients. The import prints which ones it left out. The noises have their size and colors from LightWave, but the pattern itself is that of Blender
@@ -213,7 +212,7 @@ The code is formatted with `black`, and checked with `pyflakes`, `ruff` and `myp
 
 On an up-to-date `main`:
 
-    make release GIT_TAG=1.5.0
+    make release GIT_TAG=1.6.0
 
 This sets the version, commits it, and pushes the commit and the tag. Then publish a release for the tag on GitHub, with the release notes. GitHub runs the tests, builds `io_scene_lwo.zip`, attaches it to the release, and sends it with the notes to [extensions.blender.org](https://extensions.blender.org). Pre-releases aren't sent. If a step fails, choose "Re-run failed jobs" on the Actions page.
 
