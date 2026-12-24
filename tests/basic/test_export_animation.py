@@ -259,7 +259,8 @@ def test_shape_keys(path, capfd):
         key.data[1].co.x += len(name)
         key.value = value
     key.mute = True
-    ob.shape_key_add(name='With "quotes"')
+    key = ob.shape_key_add(name='With "quotes"')
+    key.value = 0.0  # New ones are on in Blender 5.2 and later
     keys = ob.data.shape_keys
     animate(keys.key_blocks[1], "value", (5, 0.0), (15, 1.0), (30, 0.5))
 
