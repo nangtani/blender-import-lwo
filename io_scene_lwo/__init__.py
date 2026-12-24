@@ -64,7 +64,7 @@ from .read_object import read_object
 bl_info = {
     "name": "Import LightWave Objects",
     "author": "Dave Keeshan, Ken Nign (Ken9) and Gert De Roost",
-    "version": (1, 5, 0),
+    "version": (1, 6, 0),
     "blender": (4, 2, 0),
     "location": "File > Import, and File > Export",
     "description": "Import and export LightWave objects (.lwo) and scenes (.lws)",

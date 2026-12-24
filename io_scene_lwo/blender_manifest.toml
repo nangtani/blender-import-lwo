@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 # Example of manifest file for a Blender extension
 # Change the values according to your extension
 id = "blender_import_lwo"
-version = "1.5.0"
+version = "1.6.0"
 
 name = "Import LightWave Objects"
 tagline = "Import and export LightWave objects and scenes"
