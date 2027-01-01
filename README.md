@@ -78,6 +78,18 @@ IFF images of the Amiga (ILBM) can be used too. Blender can't open those, so the
 
 Front projections, and images that are missing or that Blender can't open, are added to the material but not connected.
 
+### Gradients
+
+Gradient layers on the channels of the older materials are used if their input is one of these:
+
+* Previous Layer: how bright the layers below are
+* Incidence Angle: the angle to the camera, such as for a reflection that is stronger at the edges
+* Slope: how steep the surface is. LightWave's values between level and upright aren't documented, so those are approximate
+* Distance to Camera
+* Weight Map: the vertex group with that name. Blender has no weights below 0, they are 0
+
+The others need something that a material doesn't have: Bump, Light Incidence and the distance to an object. The import prints which ones it left out. Keys that are reached with a spline start and end slowly, it isn't exactly the same curve.
+
 ### LWO3
 
 LWO3 files import in the same way as the older formats. The difference is in the surfaces, which LightWave 2018 and later store as a network of nodes:
@@ -125,7 +137,7 @@ Values that are run by another item with the Cycler plugin, for example to open 
 
 Items that get to a goal with inverse kinematics (IK) have a key in each frame, and there is no IK in Blender to change that with. LightWave's own method isn't known, so the angles can be different if there is more than one way to reach the goal.
 
-In Cycles the lights get weaker with the distance as they do in LightWave, with nodes in the light. EEVEE doesn't use those, there the brightness only matches at one distance: the middle of the scene, or closer if the light doesn't get that far.
+In Cycles the lights get weaker with the distance as they do in LightWave, with nodes in the light. EEVEE doesn't use those, there the brightness only matches at one distance: the middle of the scene, or closer if the light doesn't get that far. In scenes of LightWave 2019 and later a light with falloff always gets weaker with the square of the distance.
 
 LightWave 11 and older don't convert the colors of images and renders, and newer scenes are often set to do the same. For those the images are set to Non-Color and the view transform to Raw, so a render has the colors of LightWave. Turn off Scene Settings to keep the ones of Blender. Only the materials and the background of the scene change, not what was there before.
 
@@ -180,7 +192,7 @@ What is exported:
 * Movement by plugins other than Follower, joint compensation and muscle flexing of bones, SkyTracer and procedural textures in the background, and surfaces or displacement that are set in the scene
 * The translucency, refraction and other values of the older materials, with or without an image. The parser reads these, but they aren't used in the Blender material
 * Reflections of only the background: in Blender the other objects are reflected too, unless the surface has a reflection image
-* Procedural textures other than Fractal Noise, Turbulence, Crumple, Crust, Wood, Grid and Value, and most gradients. The import prints which ones it left out. The noises have their size and colors from LightWave, but the pattern itself is that of Blender
+* Procedural textures other than Fractal Noise, Turbulence, Crumple, Crust, Wood, Grid and Value, and [some gradients](#gradients). The import prints which ones it left out. The noises have their size and colors from LightWave, but the pattern itself is that of Blender
 
 ## LWO parser
 
