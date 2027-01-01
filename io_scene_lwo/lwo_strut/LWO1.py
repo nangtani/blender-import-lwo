@@ -45,16 +45,26 @@ class LWO1(LWOBase):
         b"TRAN": "tran",
         b"GLOS": "glos",
     }
+    # The chunks that belong to the layer before them.
+    LAYER_CHUNKS = (b"PNTS", b"POLS", b"PCHS", b"CRVS")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.file_types = [b"LWOB", b"LWLO"]
+        self.handle_layer = True
 
     def read_layr(self):
         """Read the object's layer data."""
-        # XXX: Need to check what these two exactly mean for a LWOB/LWLO file.
         new_layr = _obj_layer()
-        new_layr.index, new_layr.flags = self.unpack(">HH")
+        new_layr.index, flags = self.unpack(">HH")
+        # The lowest bit is set for an active layer, and not for one that is in the
+        # background. That is the other way around in LWO2, where it means hidden.
+        new_layr.flags = flags ^ 1
+
+        # The chunks that follow belong to this layer, skip them too.
+        self.handle_layer = bool(flags & 1) or self.ch.load_hidden
+        if not self.handle_layer:
+            return
 
         self.info("Reading Object Layer")
         layr_name = self.read_lwostring()
@@ -179,7 +189,9 @@ class LWO1(LWOBase):
         surf.textures[texture.clipid] = [texture]
 
     def mapping_tags(self):
-        if b"SRFS" == self.chunkname:
+        if not self.handle_layer and self.chunkname in self.LAYER_CHUNKS:
+            self.debug(f"Background Layer, skipping: {self.chunkname}")
+        elif b"SRFS" == self.chunkname:
             self.read_tags()
         elif b"LAYR" == self.chunkname:
             self.read_layr()

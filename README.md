@@ -30,7 +30,7 @@ These options are available:
 
 * **Content Folder:** a folder to look for the images in, with all of the folders inside it. This is usually LightWave's content folder
 * **Apply SubD Modifier:** adds a Subdivision Surface modifier to layers with subpatches
-* **Load Hidden Layers:** also imports the layers that are hidden in the file
+* **Load Hidden Layers:** also imports the layers that are hidden in the file. In files of LightWave 5 these are the background layers
 * **Create Armature:** makes an armature from skelegons
 * **Use Existing Materials:** uses a material that is already in the scene, if it has the same name as the surface
 * **Triangulate NGons:** splits polygons with more than 4 points into triangles

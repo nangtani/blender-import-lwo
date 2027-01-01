@@ -319,6 +319,25 @@ def test_polygon_with_two_points_is_an_edge(tmp_path):
     assert (6, 7) in {tuple(sorted(edge.vertices)) for edge in mesh.edges}
 
 
+@pytest.mark.parametrize(
+    "hidden, names", [(False, ["Hull"]), (True, ["Hull", "Old Hull"])]
+)
+def test_background_layers(tmp_path, hidden, names):
+    """LightWave 5 marks the active layers, the others are in the background."""
+    body = chunk(b"SRFS", b"Default\0")
+    for index, flags, name in ((1, 1, b"Hull\0\0"), (2, 0, b"Old Hull\0\0")):
+        body += chunk(b"LAYR", struct.pack(">HH", index, flags) + name)
+        body += chunk(b"PNTS", struct.pack(">9f", 0, 0, 0, 1, 0, 0, 0, 1, 0))
+        body += chunk(b"POLS", struct.pack(">5h", 3, 0, 1, 2, 1))
+    path = tmp_path / "layers.lwo"
+    path.write_bytes(chunk(b"FORM", b"LWLO" + body))
+    delete_everything()
+    bpy.ops.import_scene.lwo(filepath=str(path), LOAD_HIDDEN=hidden)
+    meshes = {ob.name: ob.data for ob in bpy.data.objects if ob.type == "MESH"}
+    assert sorted(meshes) == names
+    assert all(len(mesh.polygons) == 1 for mesh in meshes.values())
+
+
 def test_doubled_polygon_with_a_hole(tmp_path):
     points = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0)]
     points += [(1, 1, 0), (1, 2, 0), (2, 2, 0), (2, 1, 0)]
