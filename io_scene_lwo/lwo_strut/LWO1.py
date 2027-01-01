@@ -124,6 +124,9 @@ class LWO1(LWOBase):
             self.info("Reading Object Surfaces 5")
 
         surf = _obj_surf()
+        # LightWave leaves out the values that are zero. The others have that as
+        # their default.
+        surf.diff = 0.0
         name = self.read_lwostring()
         if len(name) != 0:
             surf.name = name

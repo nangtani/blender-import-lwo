@@ -250,6 +250,15 @@ def test_falloff(load, tmp_path, falloff, expected, distance):
     assert value == pytest.approx(expected(distance), rel=0.02, abs=1e-3)
 
 
+@pytest.mark.parametrize("distance", [5, 20])
+def test_falloff_since_version_8(load, tmp_path, distance):
+    """It is only off or on, and that is inverse squared."""
+    lines = ("LightFalloffType 1", "LightRange 10", f"LightIntensity {math.pi}")
+    load(add_light(1, *lines), version=8)
+    value = get_brightness(distance, tmp_path / "out.exr")
+    assert value == pytest.approx((10 / distance) ** 2, rel=0.02)
+
+
 @pytest.mark.parametrize(
     "lines, size, aspect",
     [

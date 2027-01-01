@@ -903,6 +903,9 @@ class lwsScene(_scene_settings):
         light.type = light.integer("LightType")
         light.intensity = light.number("LightIntensity", "LgtIntensity")
         light.falloff = light.integer("LightFalloffType", "LightFalloff")
+        if light.falloff and self.version >= 8:
+            # LightWave 2019 and later only have off and on, which is squared.
+            light.falloff = 3
         light.range = light.number("LightRange")
         cone = light.number("LightConeAngle", "ConeAngle")
         edge = light.number("LightEdgeAngle", "EdgeAngle")
