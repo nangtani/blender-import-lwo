@@ -693,6 +693,25 @@ def test_glossiness_in_lwob(tmp_path, exponent, glossiness):
     assert shader.inputs["Roughness"].default_value == pytest.approx(roughness)
 
 
+@pytest.mark.parametrize("value", [None, 128])
+def test_diffuse_in_lwob(tmp_path, value):
+    """A surface that only glows has no diffuse value in the file, that is 0."""
+    delete_everything()
+    w = Writer(b"LWOB")
+    surf = b"paint\0" + w.block(b"COLR", bytes((255, 0, 0, 0)))
+    surf += w.block(b"LUMI", struct.pack(">h", 256))
+    if value:
+        surf += w.block(b"DIFF", struct.pack(">h", value))
+    data = b"LWOB" + b"SURF" + struct.pack(">I", len(surf)) + surf
+    path = tmp_path / "old.lwo"
+    path.write_bytes(b"FORM" + struct.pack(">I", len(data)) + data)
+    shader = import_shader(path)
+    color = ((value or 0) / 256, 0, 0, 1)
+    assert tuple(shader.inputs["Base Color"].default_value) == pytest.approx(color)
+    assert tuple(shader.inputs["Emission Color"].default_value) == (1, 0, 0, 1)
+    assert shader.inputs["Emission Strength"].default_value == 1
+
+
 def write_old_image(path, alpha, image=b"boxuv.png"):
     """Write an LWOB file with an image on the color, and one that cuts it out."""
 
@@ -700,6 +719,7 @@ def write_old_image(path, alpha, image=b"boxuv.png"):
         return name + struct.pack(">H", len(data)) + data + b"\0" * (len(data) % 2)
 
     surf = b"paint\0" + block(b"COLR", bytes((255, 0, 0, 0)))
+    surf += block(b"DIFF", struct.pack(">h", 256))
     surf += block(b"CTEX", b"Planar Image Map\0\0")
     surf += block(b"TIMG", image + b"\0") + block(b"TFLG", struct.pack(">H", 4 | 16))
     surf += block(b"TALP", alpha + b"\0")
